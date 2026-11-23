@@ -94,6 +94,7 @@ onAuthStateChanged(auth, async user => {
 
     show("vMain");
     initMain();
+    openStartTab();
   } catch (e) {
     blocked("發生錯誤", errMsg(e));
   }
@@ -227,6 +228,16 @@ document.querySelectorAll("#mainTabs button[data-tab]").forEach(btn => {
     if (btn.dataset.tab === "pBoard" && !boardStop) boardStop = startBoard($("boardRoot"));
   };
 });
+
+// 從 LINE 卡片「開啟完整行事曆」進來（網址帶 ?tab=cal）：登入後直接打開那個分頁
+const START_TAB = { cal: "pCal", ev: "pEv", review: "pReview", leave: "pLeave", board: "pBoard" }[new URLSearchParams(location.search).get("tab")] || "";
+let startTabDone = false;
+function openStartTab() {
+  if (startTabDone || !START_TAB) return;
+  startTabDone = true;
+  const b = document.querySelector(`#mainTabs button[data-tab="${START_TAB}"]`);
+  if (b && !b.classList.contains("hidden")) { b.click(); window.scrollTo(0, 0); }
+}
 
 // ===== 主畫面 =====
 let mainReady = false;
