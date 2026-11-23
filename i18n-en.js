@@ -47,6 +47,11 @@ export const EXACT = {
   "請不要使用無痕模式，並允許瀏覽器儲存網站資料後再試一次。": "Please don't use private browsing, allow the browser to store site data, and try again.",
   "這支手機尚未綁定": "This phone isn't registered",
   "你的帳號已綁定另一支手機（或瀏覽器資料被清除）。如果換了手機，請聯絡管理員重設手機綁定。": "Your account is registered to another phone (or the browser data was cleared). If you changed phones, ask an administrator to reset your phone registration.",
+  "🔒 這個瀏覽器不是你綁定的手機": "🔒 This browser isn't your registered phone",
+  "可以看行事曆、公司活動、請假紀錄，也可以送出申請，但": "You can view the calendar, company events and leave records, and submit requests, but you ",
+  "不能打卡": "can't clock in or out",
+  "。請用平常打卡的瀏覽器或桌面捷徑打卡。換了手機請聯絡管理員重設手機綁定。": " here. Please clock in with the browser or home-screen shortcut you usually use. If you changed phones, ask an administrator to reset your phone registration.",
+  "這個瀏覽器不是你綁定的手機，無法打卡。請用綁定的手機（平常打卡的瀏覽器或桌面捷徑）打卡。": "This browser isn't your registered phone, so you can't clock in here. Please use your registered phone (the browser or home-screen shortcut you usually use).",
   "發生錯誤": "Something went wrong",
   "發生錯誤，請稍後再試": "Something went wrong. Please try again later.",
 

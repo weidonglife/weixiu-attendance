@@ -12,7 +12,7 @@ import {
   approvedByText, TOP_LABEL, PENDING, leaveListOf, LL_DAYS, LEAVE_LABEL, timelineHtml, EVENT_CATS
 } from "./common.js?v=27";
 import { onAuthStateChanged, updatePassword, EmailAuthProvider, reauthenticateWithCredential } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
-import { adoptUserLang, setLangSaver } from "./i18n.js?v=3";
+import { adoptUserLang, setLangSaver } from "./i18n.js?v=4";
 import { startBoard } from "./board.js?v=30";
 import { startCalendar } from "./calendar.js?v=15";
 import {
@@ -35,6 +35,11 @@ let calFull = false;
 let approval = normApproval(null); // 主官／副主官設定
 let dirList = [];     // 員工名單（顯示姓名用）
 const deviceId = getDeviceId();
+let viewOnly = false;   // true＝這個瀏覽器不是綁定的手機：只能看、不能打卡
+function applyViewOnly() {
+  $("viewOnlyWarn").classList.toggle("hidden", !viewOnly);
+  $("btnIn").disabled = $("btnOut").disabled = viewOnly;
+}
 
 // LINE 內建瀏覽器：提醒改用手機瀏覽器（LINE 看到 openExternalBrowser=1 會改用 Safari／Chrome 開啟）
 if (/\bLine\//i.test(navigator.userAgent)) {
@@ -78,10 +83,9 @@ onAuthStateChanged(auth, async user => {
     if (!me.deviceId) {
       await updateDoc(doc(db, "users", me.uid), { deviceId });
       me.deviceId = deviceId;
-    } else if (me.deviceId !== deviceId) {
-      return blocked("這支手機尚未綁定",
-        "你的帳號已綁定另一支手機（或瀏覽器資料被清除）。如果換了手機，請聯絡管理員重設手機綁定。");
     }
+    // 不是綁定的手機／瀏覽器（例如從 LINE 點進來開到另一個瀏覽器）：可以看、可以申請，只是不能打卡
+    viewOnly = me.deviceId !== deviceId;
 
     const [oSnap, hSnap, aSnap] = await Promise.all([
       getDoc(doc(db, "settings", "office")),
@@ -93,6 +97,7 @@ onAuthStateChanged(auth, async user => {
     holidays = toHolidayMap(hSnap.exists() ? hSnap.data().list : []);
 
     show("vMain");
+    applyViewOnly();
     initMain();
     openStartTab();
   } catch (e) {
@@ -407,6 +412,7 @@ $("btnOut").onclick = () => punch("out");
 
 async function punch(type) {
   const msg = $("punchMsg");
+  if (viewOnly) { showMsg(msg, "這個瀏覽器不是你綁定的手機，無法打卡。請用綁定的手機（平常打卡的瀏覽器或桌面捷徑）打卡。", "err"); return; }
   const customer = $("customer").value.trim();
   if (mode === "field" && !customer) { showMsg(msg, "外勤打卡請填寫客戶名稱或地點", "err"); return; }
   if (mode === "office" && !office) { showMsg(msg, "管理員尚未設定公司位置，暫時無法內勤打卡", "err"); return; }
@@ -446,7 +452,7 @@ async function punch(type) {
       : errMsg(e);
     showMsg(msg, text, "err");
   } finally {
-    $("btnIn").disabled = $("btnOut").disabled = false;
+    $("btnIn").disabled = $("btnOut").disabled = viewOnly;
   }
 }
 
