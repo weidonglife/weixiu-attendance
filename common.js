@@ -62,7 +62,7 @@ export function logout() { return signOut(auth); }
 
 // ===== LINE 通知 =====
 // NOTIFY_URL：Google Apps Script 通知服務的網址（部署後填入）；空白＝通知功能尚未啟用，網站其他功能照常
-// LINE_OA_ID：出勤通知官方帳號的 ID（例如 "@123abcde"）
+// LINE_OA_ID：WeiWork 官方帳號（WeiWork 唯修集團）的 ID（例如 "@123abcde"）
 export const NOTIFY_URL = "https://script.google.com/macros/s/AKfycbyRplOidL8m1MxkN0fVKrAsf2XYY0Dl9OtzXszHw9dv-8PcjeqpTJz9y_47jC_inZ7fwg/exec";
 export const LINE_OA_ID = "@068imzxt";
 export async function callNotify(action, data = {}) {

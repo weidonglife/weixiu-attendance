@@ -12,7 +12,7 @@ import {
   approvedByText, TOP_LABEL, PENDING, leaveListOf, LL_DAYS, LEAVE_LABEL, timelineHtml, EVENT_CATS
 } from "./common.js?v=27";
 import { onAuthStateChanged, updatePassword, EmailAuthProvider, reauthenticateWithCredential } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
-import { adoptUserLang, setLangSaver } from "./i18n.js?v=4";
+import { adoptUserLang, setLangSaver } from "./i18n.js?v=5";
 import { startBoard } from "./board.js?v=30";
 import { startCalendar } from "./calendar.js?v=15";
 import {
@@ -388,12 +388,12 @@ $("lineBody").onclick = async e => {
     const { code } = await callNotify("bindStart");
     const oa = encodeURIComponent(LINE_OA_ID);
     $("lineBody").innerHTML = `
-      <p><b>步驟 1</b>　加入出勤通知官方帳號好友（已加過可跳過）</p>
+      <p><b>步驟 1</b>　加入 WeiWork 官方帳號好友（已加過可跳過）</p>
       <a class="btnlink" href="https://line.me/R/ti/p/${oa}" target="_blank" rel="noopener">加入好友</a>
       <p style="margin-top:14px"><b>步驟 2</b>　把綁定碼傳給官方帳號：按下面按鈕會打開 LINE 並帶入文字，<b>記得再按「送出」</b></p>
       <div class="bindcode">${esc(code)}</div>
       <a class="btnlink" href="https://line.me/R/oaMessage/${oa}/?${encodeURIComponent("綁定 " + code)}" target="_blank" rel="noopener">傳送綁定碼</a>
-      <p class="muted">綁定碼 10 分鐘內有效。也可以直接在「唯修集團 出勤通知」的對話裡自己打「綁定 ${esc(code)}」送出。</p>
+      <p class="muted">綁定碼 10 分鐘內有效。也可以直接在「WeiWork 唯修集團」的對話裡自己打「綁定 ${esc(code)}」送出。</p>
       <p style="margin-top:14px"><b>步驟 3</b>　LINE 回覆「綁定成功」後，按這裡確認</p>
       <button type="button" class="secondary" data-line="check">我已完成，重新檢查</button>`;
   } catch (err) { showMsg($("lineMsg"), errMsg(err), "err"); btn.disabled = false; }

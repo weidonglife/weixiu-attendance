@@ -486,7 +486,7 @@ export const PATS = [
   // LINE 綁定
   [/^✅ 已綁定 LINE(（(.+)）)?。請假、加班、補打卡的審核通知會傳到你的 LINE。$/, m => `✅ LINE linked${m[2] ? ` (${m[2]})` : ""}. Approval notices for leave, overtime and corrections will be sent to your LINE.`],
   [/^暫時無法連線到通知服務（(.*)）$/, m => `Can't reach the notification service right now (${m[1]})`],
-  [/^加入(出勤通知|簽核平台|WeiWork ?)?官方帳號好友（已加過可跳過）$/, () => "Add our LINE official account as a friend (skip if you already have)"],
+  [/^加入 ?(出勤通知|簽核平台|WeiWork ?)?官方帳號好友（已加過可跳過）$/, () => "Add our LINE official account as a friend (skip if you already have)"],
   [/^把綁定碼傳給官方帳號：按下面按鈕會打開 LINE 並帶入文字，$/, () => "Send the code to the official account: the button below opens LINE with the text filled in —"],
   [/^記得再按「送出」$/, () => "remember to tap “Send”"],
   [/^綁定碼 10 分鐘內有效。也可以直接在「(.+)」的對話裡自己打「綁定 (\w+)」送出。$/, m => `The code is valid for 10 minutes. You can also type “綁定 ${m[2]}” yourself in the chat with “${m[1]}” and send it.`],
