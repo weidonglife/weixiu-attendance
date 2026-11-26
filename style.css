@@ -407,3 +407,5 @@ header.top .who:empty + .lang-btn { margin-left: auto; }
 
 /* 兩欄並排（手機也維持兩欄） */
 .row.row2 > * { flex: 1 1 0; min-width: 0; }
+/* 公司活動說明：保留輸入時的換行 */
+.ev-note { white-space: pre-line; }

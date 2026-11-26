@@ -180,7 +180,7 @@ export function startCalendar(root, opts = {}) {
         <div class="t"><span class="cc ${catOf(e)[1]} cat">${catOf(e)[0]}</span> <b translate="no">${esc(e.title)}</b>${e.company ? ` <span class="tag gray">${esc(e.company)}</span>` : ""}</div>
         <div class="meta">${e.startDate === e.endDate ? "" : `${esc(e.startDate.slice(5))} ～ ${esc(e.endDate.slice(5))}　`}${evTime(e)}${e.location ? `　📍 <span translate="no">${esc(e.location)}</span>` : ""}</div>
         ${(e.people || []).length ? `<div class="meta">👥 <span translate="no">${esc(peopleText(e))}</span></div>` : ""}
-        ${e.note ? `<div class="meta" translate="no">${esc(e.note)}</div>` : ""}
+        ${e.note ? `<div class="meta ev-note" translate="no">${esc(String(e.note).replace(/\r\n?/g, "\n").replace(/\n{2,}/g, "\n").trim())}</div>` : ""}
         <div class="meta muted">建立：<span translate="no">${esc(e.createdByName || e.createdBy || "")}</span></div>
         ${canEdit(e) ? `<div class="acts"><button type="button" class="small secondary" data-edit="${e.id}">修改</button>
           <button type="button" class="small danger" data-del="${e.id}">${delArm === e.id ? "確定刪除？" : "刪除"}</button></div>` : ""}
@@ -218,7 +218,7 @@ export function startCalendar(root, opts = {}) {
         <div><label>結束時間</label><select data-f="endTime">${opt(TIMES, v.endTime)}</select></div>
       </div>
       <label>地點（選填）</label><input data-f="location" maxlength="60" value="${esc(v.location)}">
-      <label>說明（選填）</label><textarea data-f="note" maxlength="300" rows="2">${esc(v.note)}</textarea>
+      <label>說明（選填）</label><textarea data-f="note" maxlength="300" rows="4">${esc(v.note)}</textarea>
       <label>類別</label><select data-f="category">${Object.entries(CAT).map(([k, [n]]) => `<option value="${k}"${k === (v.category || "") ? " selected" : ""}>${n}</option>`).join("")}</select>
       <label>人員（選填，可複選）</label>
       <div class="pp" data-f="people">${(() => {
