@@ -13,6 +13,8 @@ service cloud.firestore {
         && me().active == true;
     }
     function isAdmin() { return isActive() && me().role == 'admin'; }
+    // 行事曆管理：管理員在「員工管理」勾選，可以修改、刪除所有公司活動
+    function isCalEditor() { return isActive() && me().get('calEditor', false) == true; }
 
     // 台灣時間（UTC+8）的年月、年月日，例如 202610、20261014
     function tw() { return request.time + duration.value(8, 'h'); }
@@ -323,7 +325,7 @@ service cloud.firestore {
     // ===== 公司行事曆：所有人都看得到、都可以新增；只能修改／刪除自己建立的（管理員可以全部）=====
     function eventOk(d) {
       return d.keys().hasOnly(['title', 'startDate', 'endDate', 'allDay', 'startTime', 'endTime', 'location', 'note', 'company',
-                               'category', 'srcId', 'people', 'createdBy', 'createdByName', 'createdAt', 'updatedAt'])
+                               'category', 'srcId', 'people', 'createdBy', 'createdByName', 'updatedBy', 'updatedByName', 'createdAt', 'updatedAt'])
         && d.get('category', '') in ['', 'trip', 'training', 'audit', 'meeting', 'visit']
         && d.get('people', []) is list && d.get('people', []).size() <= 40
         && d.title is string && d.title.size() > 0 && d.title.size() <= 60
@@ -346,14 +348,19 @@ service cloud.firestore {
         && request.resource.data.createdBy == me().empId
         && request.resource.data.createdByName == me().name
         && request.resource.data.createdAt == request.time
+        && request.resource.data.get('updatedBy', me().empId) == me().empId
+        && request.resource.data.get('updatedByName', me().name) == me().name
         && request.resource.data.updatedAt == request.time;
       allow update: if isActive() && eventOk(request.resource.data)
-        && (resource.data.createdBy == me().empId || isAdmin())
+        && (resource.data.createdBy == me().empId || isAdmin() || isCalEditor())
+        && ((request.resource.data.get('updatedBy', '') == me().empId && request.resource.data.get('updatedByName', '') == me().name)
+            || (request.resource.data.get('updatedBy', '') == resource.data.get('updatedBy', '')
+                && request.resource.data.get('updatedByName', '') == resource.data.get('updatedByName', '')))
         && request.resource.data.createdBy == resource.data.createdBy
         && request.resource.data.createdByName == resource.data.createdByName
         && request.resource.data.createdAt == resource.data.createdAt
         && request.resource.data.updatedAt == request.time;
-      allow delete: if isAdmin() || (isActive() && resource.data.createdBy == me().empId);
+      allow delete: if isAdmin() || isCalEditor() || (isActive() && resource.data.createdBy == me().empId);
     }
 
     // ===== 系統設定 =====

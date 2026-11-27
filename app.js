@@ -12,9 +12,9 @@ import {
   approvedByText, TOP_LABEL, PENDING, leaveListOf, LL_DAYS, LEAVE_LABEL, timelineHtml, EVENT_CATS
 } from "./common.js?v=27";
 import { onAuthStateChanged, updatePassword, EmailAuthProvider, reauthenticateWithCredential } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
-import { adoptUserLang, setLangSaver } from "./i18n.js?v=6";
+import { adoptUserLang, setLangSaver } from "./i18n.js?v=7";
 import { startBoard } from "./board.js?v=30";
-import { startCalendar } from "./calendar.js?v=16";
+import { startCalendar } from "./calendar.js?v=17";
 import {
   doc, getDoc, setDoc, updateDoc, addDoc, deleteDoc, collection, query, where, getDocs, serverTimestamp, onSnapshot,
   writeBatch, Timestamp

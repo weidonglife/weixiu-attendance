@@ -53,6 +53,9 @@ export const EXACT = {
   "不能打卡": "can't clock in or out",
   "。請用平常打卡的瀏覽器或桌面捷徑打卡。換了手機請聯絡管理員重設手機綁定。": " here. Please clock in with the browser or home-screen shortcut you usually use. If you changed phones, ask an administrator to reset your phone registration.",
   "這個瀏覽器不是你綁定的手機，無法打卡。請用綁定的手機（平常打卡的瀏覽器或桌面捷徑）打卡。": "This browser isn't your registered phone, so you can't clock in here. Please use your registered phone (the browser or home-screen shortcut you usually use).",
+  "行事曆管理：可以修改、刪除所有人建立的公司活動（不會拿到其他管理員權限）": "Calendar manager: can edit and delete company events created by anyone (no other admin rights)",
+  "刪除失敗：只能刪除自己建立的活動（需要「行事曆管理」權限才能刪除別人的）": "Delete failed: you can only delete events you created (deleting others' events needs the calendar manager permission)",
+  "・最後修改：": " · Last edited by: ",
   "發生錯誤": "Something went wrong",
   "發生錯誤，請稍後再試": "Something went wrong. Please try again later.",
 

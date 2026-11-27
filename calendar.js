@@ -96,7 +96,8 @@ export function startCalendar(root, opts = {}) {
   }
 
   const evTime = e => e.allDay ? "整天" : `${esc(e.startTime)}–${esc(e.endTime)}`;
-  const canEdit = e => admin || e.createdBy === me.empId;
+  // 管理員、「行事曆管理」的同仁可以改所有活動；其他人只能改自己建立的
+  const canEdit = e => admin || me.calEditor === true || e.createdBy === me.empId;
 
   // 每一天的活動、請假、兼職預告
   function byDay() {
@@ -181,7 +182,7 @@ export function startCalendar(root, opts = {}) {
         <div class="meta">${e.startDate === e.endDate ? "" : `${esc(e.startDate.slice(5))} ～ ${esc(e.endDate.slice(5))}　`}${evTime(e)}${e.location ? `　📍 <span translate="no">${esc(e.location)}</span>` : ""}</div>
         ${(e.people || []).length ? `<div class="meta">👥 <span translate="no">${esc(peopleText(e))}</span></div>` : ""}
         ${e.note ? `<div class="meta ev-note" translate="no">${esc(String(e.note).replace(/\r\n?/g, "\n").replace(/\n{2,}/g, "\n").trim())}</div>` : ""}
-        <div class="meta muted">建立：<span translate="no">${esc(e.createdByName || e.createdBy || "")}</span></div>
+        <div class="meta muted">建立：<span translate="no">${esc(e.createdByName || e.createdBy || "")}</span>${e.updatedByName && e.updatedBy !== e.createdBy ? `・最後修改：<span translate="no">${esc(e.updatedByName)}</span>` : ""}</div>
         ${canEdit(e) ? `<div class="acts"><button type="button" class="small secondary" data-edit="${e.id}">修改</button>
           <button type="button" class="small danger" data-del="${e.id}">${delArm === e.id ? "確定刪除？" : "刪除"}</button></div>` : ""}
       </div>`).join("") : `<p class="muted">沒有活動</p>`;
@@ -262,9 +263,9 @@ export function startCalendar(root, opts = {}) {
     const btn = $c("save"); btn.disabled = true;
     try {
       if (editing.id) {
-        await updateDoc(doc(db, "events", editing.id), { ...d, updatedAt: serverTimestamp() });
+        await updateDoc(doc(db, "events", editing.id), { ...d, updatedBy: me.empId, updatedByName: me.name, updatedAt: serverTimestamp() });
       } else {
-        await addDoc(collection(db, "events"), { ...d, createdBy: me.empId, createdByName: me.name, createdAt: serverTimestamp(), updatedAt: serverTimestamp() });
+        await addDoc(collection(db, "events"), { ...d, createdBy: me.empId, createdByName: me.name, updatedBy: me.empId, updatedByName: me.name, createdAt: serverTimestamp(), updatedAt: serverTimestamp() });
       }
       sel = d.startDate;
       if (sel.slice(0, 7) !== ym) { ym = sel.slice(0, 7); subscribe(); }
@@ -289,7 +290,7 @@ export function startCalendar(root, opts = {}) {
     if (b.dataset.del) {
       if (delArm !== b.dataset.del) { delArm = b.dataset.del; render(); return; }
       delArm = "";
-      try { await deleteDoc(doc(db, "events", b.dataset.del)); } catch (err) { errText = "刪除失敗：只能刪除自己建立的活動"; render(); }
+      try { await deleteDoc(doc(db, "events", b.dataset.del)); } catch (err) { errText = "刪除失敗：只能刪除自己建立的活動（需要「行事曆管理」權限才能刪除別人的）"; render(); }
       return;
     }
     const c = b.dataset.c;
