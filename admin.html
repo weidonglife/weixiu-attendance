@@ -11,7 +11,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700&family=Space+Grotesk:wght@700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=54">
+<link rel="stylesheet" href="style.css?v=55">
 </head>
 <body>
 <header class="top">
@@ -250,6 +250,7 @@
           </div>
         </div>
         <label class="chk" style="margin-top:10px"><input id="eCalEditor" type="checkbox"> 行事曆管理：可以修改、刪除所有人建立的公司活動（不會拿到其他管理員權限）</label>
+        <label class="chk"><input id="eAcctMgr" type="checkbox"> 帳號管理：可以幫一般員工重設密碼、重設手機綁定（看不到出勤報表，也不能處理管理員的帳號）</label>
         <div id="ePartBox" class="hidden" style="margin-top:10px">
           <div class="row" style="align-items:flex-end">
             <div><label for="ePartAnnual">本年度特休時數（兼職按比例）</label><input id="ePartAnnual" type="number" min="0" step="0.5" placeholder="例如 24"></div>
@@ -390,6 +391,6 @@
   </div>
 </div>
 
-<script type="module" src="admin.js?v=53"></script>
+<script type="module" src="admin.js?v=54"></script>
 </body>
 </html>

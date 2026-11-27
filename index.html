@@ -12,7 +12,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700&family=Space+Grotesk:wght@700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=54">
+<link rel="stylesheet" href="style.css?v=55">
 <link rel="stylesheet" href="board.css?v=20">
 </head>
 <body>
@@ -77,10 +77,19 @@
       <button data-tab="pReview" id="tabReview" class="hidden" type="button">待我審核 <span id="revCount"></span></button>
       <button data-tab="pCal" id="tabCal" type="button">行事曆</button>
       <button data-tab="pEv" type="button">公司活動</button>
+      <button data-tab="pAcct" id="tabAcct" class="hidden" type="button">帳號管理</button>
       <button data-tab="pMe" class="tab-me" type="button">我的設定</button>
     </div>
 
   <section id="pBoard" class="hidden"><div id="boardRoot"></div></section>
+  <section id="pAcct" class="hidden">
+    <div class="card">
+      <h2>帳號管理</h2>
+      <p class="muted" style="margin-top:-6px">幫同仁處理「忘記密碼」和「換手機」。只能處理一般員工；管理員、其他帳號管理的帳號請找管理員。</p>
+      <div id="acctMsg" class="msg hidden"></div>
+      <div id="acctBody"><p class="muted">讀取中…</p></div>
+    </div>
+  </section>
   <section id="pCal" class="hidden"><div class="card"><div id="calRoot"></div></div></section>
   <section id="pEv" class="hidden">
     <div class="card">
@@ -282,6 +291,6 @@
   <footer class="note">唯修科技 · 傳創機電 · 唯校中心</footer>
 </div>
 
-<script type="module" src="app.js?v=51"></script>
+<script type="module" src="app.js?v=52"></script>
 </body>
 </html>

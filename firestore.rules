@@ -15,6 +15,23 @@ service cloud.firestore {
     function isAdmin() { return isActive() && me().role == 'admin'; }
     // 行事曆管理：管理員在「員工管理」勾選，可以修改、刪除所有公司活動
     function isCalEditor() { return isActive() && me().get('calEditor', false) == true; }
+    // 帳號管理：管理員在「員工管理」勾選，可以幫「一般員工」重設密碼、重設手機綁定
+    function isAcctMgr() { return isActive() && me().get('acctMgr', false) == true; }
+    // 帳號管理能處理的對象：一般員工（不是管理員、也不是其他帳號管理）
+    function plainEmp(d) { return d.role == 'employee' && d.get('acctMgr', false) != true; }
+    function userAt(id) { return /databases/$(database)/documents/users/$(id); }
+    // 重設密碼時建立的新帳號資料：必須是舊帳號資料的完整複本，只改登入相關欄位，而且同一批寫入要停用舊帳號、改登入對照
+    function resetCopyOk(uid, d) {
+      let oldId = d.get('replaces', '');
+      let old = get(userAt(oldId)).data;
+      return oldId is string && oldId != '' && oldId != uid
+        && old.active == true && plainEmp(old) && plainEmp(d)
+        && d.empId == old.empId && d.active == true && d.mustChangePassword == true
+        && d.diff(old).affectedKeys().hasOnly(['active', 'mustChangePassword', 'createdAt', 'replaces'])
+        && getAfter(userAt(oldId)).data.active == false
+        && getAfter(userAt(oldId)).data.get('replacedBy', '') == uid
+        && getAfter(/databases/$(database)/documents/logins/$(d.empId)).data.uid == uid;
+    }
 
     // 台灣時間（UTC+8）的年月、年月日，例如 202610、20261014
     function tw() { return request.time + duration.value(8, 'h'); }
@@ -109,20 +126,38 @@ service cloud.firestore {
       allow list: if false;
       allow create: if isAdmin()
         || (signedIn() && bootstrapPending() && request.resource.data.uid == request.auth.uid);
-      allow update, delete: if isAdmin();
+      allow update: if isAdmin()
+        // 帳號管理：重設一般員工密碼時，把登入對照改到新帳號
+        || (isAcctMgr() && request.resource.data.keys().hasOnly(['email', 'uid'])
+            && request.resource.data.email is string && request.resource.data.uid is string
+            && plainEmp(get(userAt(resource.data.uid)).data)
+            && getAfter(userAt(request.resource.data.uid)).data.get('replaces', '') == resource.data.uid
+            && getAfter(userAt(request.resource.data.uid)).data.empId == empId);
+      allow delete: if isAdmin();
     }
 
     // ===== 員工資料 =====
     match /users/{uid} {
-      allow get: if isAdmin() || (signedIn() && request.auth.uid == uid);
-      allow list: if isAdmin();
+      allow get: if isAdmin() || isAcctMgr() || (signedIn() && request.auth.uid == uid);
+      allow list: if isAdmin() || isAcctMgr();
 
       allow create: if isAdmin()
+        || (isAcctMgr() && resetCopyOk(uid, request.resource.data))
         || (signedIn() && request.auth.uid == uid && bootstrapPending()
             && request.resource.data.role == 'admin' && request.resource.data.active == true);
 
       // 員工本人只能：第一次綁定手機、把「需要改密碼」標記改成 false、切換畫面語言（中文／English）
       allow update: if isAdmin()
+        // 帳號管理：重設一般員工的手機綁定
+        || (isAcctMgr() && resource.data.active == true && plainEmp(resource.data)
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['deviceId'])
+            && request.resource.data.deviceId == null)
+        // 帳號管理：重設密碼時停用舊帳號（同一批寫入一定要有新帳號）
+        || (isAcctMgr() && resource.data.active == true && plainEmp(resource.data)
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['active', 'replacedBy'])
+            && request.resource.data.active == false && request.resource.data.replacedBy is string
+            && getAfter(userAt(request.resource.data.replacedBy)).data.get('replaces', '') == uid
+            && getAfter(userAt(request.resource.data.replacedBy)).data.empId == resource.data.empId)
         || (signedIn() && request.auth.uid == uid && resource.data.active == true
             && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['deviceId', 'mustChangePassword', 'lang'])
             && (request.resource.data.get('lang', 'zh') in ['zh', 'en'])

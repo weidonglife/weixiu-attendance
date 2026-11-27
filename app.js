@@ -12,9 +12,10 @@ import {
   approvedByText, TOP_LABEL, PENDING, leaveListOf, LL_DAYS, LEAVE_LABEL, timelineHtml, EVENT_CATS
 } from "./common.js?v=27";
 import { onAuthStateChanged, updatePassword, EmailAuthProvider, reauthenticateWithCredential } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
-import { adoptUserLang, setLangSaver } from "./i18n.js?v=8";
+import { adoptUserLang, setLangSaver } from "./i18n.js?v=9";
 import { startBoard } from "./board.js?v=30";
 import { startCalendar } from "./calendar.js?v=17";
+import { resetPassword, resetDevice, plainEmp } from "./acct.js?v=1";
 import {
   doc, getDoc, setDoc, updateDoc, addDoc, deleteDoc, collection, query, where, getDocs, serverTimestamp, onSnapshot,
   writeBatch, Timestamp
@@ -225,7 +226,8 @@ $("btnMyPw").onclick = async () => {
 document.querySelectorAll("#mainTabs button[data-tab]").forEach(btn => {
   btn.onclick = () => {
     document.querySelectorAll("#mainTabs button[data-tab]").forEach(b => b.classList.toggle("on", b === btn));
-    ["pPunch", "pLeave", "pBoard", "pReview", "pCal", "pEv", "pMe"].forEach(id => $(id).classList.toggle("hidden", id !== btn.dataset.tab));
+    ["pPunch", "pLeave", "pBoard", "pReview", "pCal", "pEv", "pMe", "pAcct"].forEach(id => $(id).classList.toggle("hidden", id !== btn.dataset.tab));
+    if (btn.dataset.tab === "pAcct") loadAcct();
     if (btn.dataset.tab === "pEv") loadUpcomingEvents();
     $("who").classList.toggle("on", btn.dataset.tab === "pMe");
     if (btn.dataset.tab === "pMe") renderMe();
@@ -254,6 +256,7 @@ async function initMain() {
     initLeaveForm();
     mainReady = true;
   }
+  $("tabAcct").classList.toggle("hidden", me.acctMgr !== true);
   loadToday();
   loadCorrections();
   await loadRequests();
@@ -263,6 +266,45 @@ async function initMain() {
   initShifts();
   loadAgents();
 }
+
+// ===== 「帳號管理」分頁（管理員在員工管理勾選的同仁才看得到）=====
+let acctList = [];
+async function loadAcct() {
+  const body = $("acctBody");
+  try {
+    const snap = await getDocs(query(collection(db, "users"), where("active", "==", true)));
+    acctList = snap.docs.map(d => ({ uid: d.id, ...d.data() })).sort((a, b) => a.empId.localeCompare(b.empId));
+  } catch (e) { body.innerHTML = `<p class="msg err">${esc(errMsg(e))}</p>`; return; }
+  body.innerHTML = `<div class="table-scroll"><table class="acct-tbl"><thead><tr><th>員工</th><th>手機綁定</th><th>操作</th></tr></thead><tbody>` +
+    acctList.map(s => `<tr><td><div class="acct-who"><span class="empno">${esc(s.empId)}</span> <b translate="no">${esc(s.name)}</b></div><div class="muted small">${esc(s.company || "")}</div></td>
+      <td>${s.deviceId ? '<span class="tag ok">已綁定</span>' : '<span class="tag gray">未綁定</span>'}</td>
+      <td>${s.uid === me.uid ? '<span class="muted">（自己）</span>' : !plainEmp(s) ? '<span class="muted">請找管理員</span>'
+        : `${s.deviceId ? `<button class="small secondary" data-a="dev" data-uid="${s.uid}">重設手機</button>` : ""}
+           <button class="small" data-a="pw" data-uid="${s.uid}">重設密碼</button>
+           <span class="acct-pw hidden" data-pwbox="${s.uid}"><input type="text" placeholder="臨時密碼（至少 8 字元）" data-pw="${s.uid}">
+             <button class="small" data-a="pwgo" data-uid="${s.uid}">確定重設</button></span>`}</td></tr>`).join("") + `</tbody></table></div>`;
+}
+$("acctBody").addEventListener("click", async e => {
+  const b = e.target.closest("button[data-a]");
+  if (!b) return;
+  const s = acctList.find(x => x.uid === b.dataset.uid);
+  const msg = $("acctMsg");
+  if (!s || !plainEmp(s)) return;
+  if (b.dataset.a === "pw") { document.querySelector(`[data-pwbox="${s.uid}"]`).classList.remove("hidden"); b.classList.add("hidden"); document.querySelector(`[data-pw="${s.uid}"]`).focus(); return; }
+  b.disabled = true;
+  try {
+    if (b.dataset.a === "dev") {
+      await resetDevice(s);
+      showMsg(msg, `已重設 ${s.name} 的手機綁定，他下次用新手機登入時會自動綁定。`, "ok");
+    } else if (b.dataset.a === "pwgo") {
+      const pw = document.querySelector(`[data-pw="${s.uid}"]`).value;
+      if (pw.length < 8) { showMsg(msg, "臨時密碼至少 8 個字元", "err"); b.disabled = false; return; }
+      await resetPassword(s, pw);
+      showMsg(msg, `已重設 ${s.name} 的密碼。請把臨時密碼告訴他，他登入時會被要求改成自己的密碼。`, "ok");
+    }
+    await loadAcct();
+  } catch (err) { showMsg(msg, errMsg(err), "err"); b.disabled = false; }
+});
 
 // ===== 「公司活動」分頁：今天、明天、接下來一週 =====
 const EV_CAT = EVENT_CATS;

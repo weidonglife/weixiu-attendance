@@ -10,6 +10,7 @@ import {
   normApproval, topRole, TOP_LABEL, PENDING, stageText, reviewNotes, approvedByText, leaveListOf, LL_KEYS, LL_DAYS, addDays, timelineHtml, annualPeriodInfo, compLots, compPayDeadline
 } from "./common.js?v=27";
 import { startCalendar } from "./calendar.js?v=17";
+import { resetPassword, resetDevice } from "./acct.js?v=1";
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import {
   getAuth, onAuthStateChanged, createUserWithEmailAndPassword, signOut
@@ -458,7 +459,7 @@ async function loadStaff() {
   $("staffBody").innerHTML = staff.map(s => `<tr>
       <td>${esc(s.empId)}</td><td>${esc(s.name)}</td><td>${esc(s.company)}</td>
       <td>${s.role === "admin" ? '<span class="tag field">管理員</span>' : "員工"}${topRole(approval, s.empId) ? ` <span class="tag ok">${TOP_LABEL[topRole(approval, s.empId)]}</span>` : ""}</td>
-      <td>${isPart(s) ? '<span class="tag gray">兼職</span>' : "正職"}${s.lang === "en" ? ' <span class="tag field">EN</span>' : ""}${s.calEditor === true ? ' <span class="tag ok">行事曆</span>' : ""}</td>
+      <td>${isPart(s) ? '<span class="tag gray">兼職</span>' : "正職"}${s.lang === "en" ? ' <span class="tag field">EN</span>' : ""}${s.calEditor === true ? ' <span class="tag ok">行事曆</span>' : ""}${s.acctMgr === true ? ' <span class="tag ok">帳號管理</span>' : ""}</td>
       <td>${s.hireDate ? esc(s.hireDate) : '<span class="tag warn">未設定</span>'}</td>
       <td>${s.supervisorEmpId ? esc(staffName(s.supervisorEmpId)) : '<span class="muted">—</span>'}</td>
       <td>${s.deviceId ? '<span class="tag ok">已綁定</span>' : '<span class="tag gray">未綁定</span>'}</td>
@@ -507,6 +508,7 @@ function fillEdit() {
   $("eType").value = isPart(s) ? "part" : "full";
   $("eLang").value = s.lang === "en" ? "en" : "zh";
   $("eCalEditor").checked = s.calEditor === true;
+  $("eAcctMgr").checked = s.acctMgr === true;
   $("ePartAnnual").value = s.partAnnualHours ?? "";
   const entP = annualEntitlement(s.hireDate, todayStr());
   $("ePreAnnual").value = entP && entP.start && s.preAnnualFrom === entP.start ? (s.preAnnualHours ?? "") : "";
@@ -578,7 +580,7 @@ $("btnEdit").onclick = async () => {
       name, company: $("eCompany").value, role: $("eRole").value,
       hireDate: $("eHire").value || null,
       supervisorEmpId: $("eSup").value || null,
-      empType: $("eType").value, lang: $("eLang").value, calEditor: $("eCalEditor").checked,
+      empType: $("eType").value, lang: $("eLang").value, calEditor: $("eCalEditor").checked, acctMgr: $("eAcctMgr").checked,
       partAnnualHours: $("eType").value === "part" && $("ePartAnnual").value !== "" ? Math.max(0, Number($("ePartAnnual").value)) : null,
       ...preAnnualFields($("eHire").value || null, $("ePreAnnual").value)
     });
@@ -602,7 +604,7 @@ $("staffBody").onclick = async e => {
   btn.disabled = true;
   try {
     if (btn.dataset.act === "unbind") {
-      await updateDoc(doc(db, "users", s.uid), { deviceId: null });
+      await resetDevice(s);
       showMsg(msg, `已重設 ${s.name} 的手機綁定，員工下次用新手機登入時會自動綁定。`, "ok");
     } else if (btn.dataset.act === "disable") {
       // 離職結算（施行細則第 9 條、第 22-2 條、第 24-1 條）：未休特休、未休補休於終止契約時折發工資
@@ -669,20 +671,7 @@ $("btnResetPw").onclick = async () => {
   if (pw.length < 8) { showMsg(msg, "臨時密碼至少 8 個字元", "err"); return; }
   $("btnResetPw").disabled = true;
   try {
-    const email = makeEmail(s.empId);
-    const cred = await createUserWithEmailAndPassword(secondaryAuth, email, pw);
-    await signOut(secondaryAuth);
-    const batch = writeBatch(db);
-    batch.set(doc(db, "users", cred.user.uid), {
-      empId: s.empId, name: s.name, company: s.company, role: s.role,
-      hireDate: s.hireDate || null, supervisorEmpId: s.supervisorEmpId || null,
-      empType: s.empType || "full", partAnnualHours: s.partAnnualHours ?? null, lang: s.lang || "zh",
-      preAnnualHours: s.preAnnualHours ?? null, preAnnualFrom: s.preAnnualFrom ?? null,
-      active: true, deviceId: s.deviceId || null, mustChangePassword: true, createdAt: serverTimestamp()
-    });
-    batch.update(doc(db, "users", s.uid), { active: false, replacedBy: cred.user.uid });
-    batch.set(doc(db, "logins", s.empId), { email, uid: cred.user.uid });
-    await batch.commit();
+    await resetPassword(s, pw);   // 員工資料（含行事曆管理、帳號管理、畫面語言）全部照搬到新帳號
     $("rPw").value = "";
     showMsg(msg, `已重設 ${s.name} 的密碼，請把臨時密碼告訴員工。`, "ok");
     await loadStaff();

@@ -409,3 +409,10 @@ header.top .who:empty + .lang-btn { margin-left: auto; }
 .row.row2 > * { flex: 1 1 0; min-width: 0; }
 /* 公司活動說明：保留輸入時的換行 */
 .ev-note { white-space: pre-line; }
+/* 帳號管理 */
+.acct-tbl td { vertical-align: middle; }
+.acct-tbl .acct-who { white-space: nowrap; }
+.acct-tbl .small { font-size: .85em; }
+.acct-tbl .acct-pw { display: inline-flex; gap: 6px; align-items: center; margin-top: 4px; }
+.acct-tbl .acct-pw.hidden { display: none; }
+.acct-tbl .acct-pw input { width: 180px; }
