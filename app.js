@@ -12,7 +12,7 @@ import {
   approvedByText, TOP_LABEL, PENDING, leaveListOf, LL_DAYS, LEAVE_LABEL, timelineHtml, EVENT_CATS
 } from "./common.js?v=27";
 import { onAuthStateChanged, updatePassword, EmailAuthProvider, reauthenticateWithCredential } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
-import { adoptUserLang, setLangSaver } from "./i18n.js?v=9";
+import { adoptUserLang, setLangSaver } from "./i18n.js?v=10";
 import { startBoard } from "./board.js?v=30";
 import { startCalendar } from "./calendar.js?v=17";
 import { resetPassword, resetDevice, plainEmp } from "./acct.js?v=1";
@@ -450,14 +450,26 @@ function setMode(m) {
 $("modeOffice").onclick = () => setMode("office");
 $("modeField").onclick = () => setMode("field");
 $("btnIn").onclick = () => punch("in");
+$("punchMsg").addEventListener("click", e => {
+  const b = e.target.closest("button[data-again]");
+  if (!b) return;
+  if (b.dataset.again === "yes") punch("in", true); else hideMsg($("punchMsg"));
+});
 $("btnOut").onclick = () => punch("out");
 
-async function punch(type) {
+let todayFirstIn = null; // 今天第一次上班打卡時間（再按「上班」時先確認）
+async function punch(type, again = false) {
   const msg = $("punchMsg");
   if (viewOnly) { showMsg(msg, "這個瀏覽器不是你綁定的手機，無法打卡。請用綁定的手機（平常打卡的瀏覽器或桌面捷徑）打卡。", "err"); return; }
   const customer = $("customer").value.trim();
   if (mode === "field" && !customer) { showMsg(msg, "外勤打卡請填寫客戶名稱或地點", "err"); return; }
   if (mode === "office" && !office) { showMsg(msg, "管理員尚未設定公司位置，暫時無法內勤打卡", "err"); return; }
+  if (type === "in" && !again && todayFirstIn && ymdOf(todayFirstIn) === ymdOf(new Date())) {
+    msg.className = "msg warn punch-again";
+    msg.innerHTML = `<span>你今天 ${fmtTime(todayFirstIn)} 已經打過上班卡。確定要再打一次嗎？</span>
+      <span class="again-btns"><button class="small" data-again="yes">再打一次</button><button class="small secondary" data-again="no">取消</button></span>`;
+    return;
+  }
 
   $("btnIn").disabled = $("btnOut").disabled = true;
   showMsg(msg, "正在取得位置…", "info");
@@ -485,6 +497,7 @@ async function punch(type) {
     const saved = await getDoc(ref);
     const t = saved.data().ts.toDate();
     showMsg(msg, `${TYPE_LABEL[type]}打卡成功：${fmtTime(t)}（${MODE_LABEL[mode]}）`, "ok");
+    if (type === "in" && !todayFirstIn) todayFirstIn = t;
     updatePresence(type, customer);
     if (mode === "field") $("customer").value = "";
     loadToday(); loadMonth();
@@ -524,6 +537,7 @@ async function loadToday() {
   try {
     const now = new Date();
     const list = (await fetchPunches(ymOf(now))).filter(p => p.ymd === ymdOf(now));
+    todayFirstIn = (list.find(p => p.type === "in") || {}).ts || null;
     $("todayList").innerHTML = list.length
       ? `<table><tbody>${list.map(p => `<tr>
           <td>${fmtTime(p.ts)}</td><td>${TYPE_LABEL[p.type]}</td>

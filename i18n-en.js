@@ -134,6 +134,7 @@ export const EXACT = {
   "確定取消？": "Cancel this?",
   "已取消這天的預告": "This day has been cancelled",
   "取消": "Cancel",
+  "再打一次": "Clock in again",
 
   // ===== 請假、加班 =====
   "我的假別餘額": "My leave balance",
@@ -439,6 +440,7 @@ export const PATS = [
 
   // 打卡
   [/^(上班|下班)打卡成功：(\d\d:\d\d)（(內勤|外勤|補打卡)）$/, m => `Clocked ${m[1] === "上班" ? "in" : "out"} at ${m[2]} (${{ 內勤: "office", 外勤: "field", 補打卡: "correction" }[m[3]]})`],
+  [/^你今天 (\d\d:\d\d) 已經打過上班卡。確定要再打一次嗎？$/, m => `You already clocked in today at ${m[1]}. Clock in again?`],
   [/^你距離公司約 (\d+) 公尺，超出打卡範圍（(\d+) 公尺）。如果正在外勤，請切換到「外勤打卡」。$/, m => `You're about ${m[1]} m from the office, outside the clock-in range (${m[2]} m). If you're out in the field, switch to “Field”.`],
   [/^請假 ([\d.]+)h$/, m => `Leave ${m[1]}h`],
   [/^（請假 ([\d.]+)h）$/, m => `(leave ${m[1]}h)`],

@@ -131,6 +131,9 @@ button.block { width: 100%; margin-top: 14px; }
 .msg.ok { background: #e6f4ec; color: var(--green); }
 .msg.err { background: #fbeaea; color: var(--red); }
 .msg.info { background: #eaf1fb; color: var(--primary); }
+.msg.warn { background: #fdf4e3; color: #8a5a00; }
+.punch-again .again-btns { display: flex; gap: 8px; margin-top: 10px; }
+.punch-again .again-btns button { flex: 1; }
 .clock { text-align: center; }
 .clock .time { font-size: 44px; font-weight: 700; letter-spacing: 1px; }
 .clock .date { color: var(--muted); }
