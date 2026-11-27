@@ -225,10 +225,10 @@
         <div id="staffMsg" class="msg hidden"></div>
       </div>
 
-      <div class="card">
-        <h2>編輯員工資料</h2>
-        <label for="eEmp">員工</label>
-        <select id="eEmp"></select>
+      <div class="card" id="editCard">
+        <h2>編輯員工資料：<span id="eTitle" translate="no"></span></h2>
+        <p class="muted" style="margin-top:-6px">在上面的員工列表按「修改」選擇要編輯的人。</p>
+        <select id="eEmp" class="hidden" aria-label="員工"></select>
         <div class="row">
           <div><label for="eName">姓名</label><input id="eName"></div>
           <div><label for="eCompany">公司名稱</label><select id="eCompany"></select></div>
@@ -390,6 +390,6 @@
   </div>
 </div>
 
-<script type="module" src="admin.js?v=52"></script>
+<script type="module" src="admin.js?v=53"></script>
 </body>
 </html>

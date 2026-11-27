@@ -56,6 +56,8 @@ export const EXACT = {
   "行事曆管理：可以修改、刪除所有人建立的公司活動（不會拿到其他管理員權限）": "Calendar manager: can edit and delete company events created by anyone (no other admin rights)",
   "刪除失敗：只能刪除自己建立的活動（需要「行事曆管理」權限才能刪除別人的）": "Delete failed: you can only delete events you created (deleting others' events needs the calendar manager permission)",
   "・最後修改：": " · Last edited by: ",
+  "編輯員工資料：": "Edit employee: ",
+  "在上面的員工列表按「修改」選擇要編輯的人。": "Tap “Edit” in the employee list above to choose who to edit.",
   "發生錯誤": "Something went wrong",
   "發生錯誤，請稍後再試": "Something went wrong. Please try again later.",
 

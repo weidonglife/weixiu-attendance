@@ -464,6 +464,7 @@ async function loadStaff() {
       <td>${s.deviceId ? '<span class="tag ok">已綁定</span>' : '<span class="tag gray">未綁定</span>'}</td>
       <td data-linecell="${esc(s.empId)}"><span class="muted">—</span></td>
       <td>
+        <button class="small" data-act="edit" data-uid="${s.uid}">修改</button>
         ${s.deviceId ? `<button class="small secondary" data-act="unbind" data-uid="${s.uid}">重設手機</button>` : ""}
         ${s.uid !== me.uid ? `<button class="small danger" data-act="disable" data-uid="${s.uid}">停用</button>` : ""}
       </td></tr>`).join("") || `<tr><td colspan="10" class="muted">尚無員工</td></tr>`;
@@ -495,6 +496,7 @@ async function fillLineCol() {
 function fillEdit() {
   const s = staff.find(x => x.uid === $("eEmp").value);
   if (!s) return;
+  $("eTitle").textContent = `${s.empId} ${s.name}`;
   $("eName").value = s.name || "";
   $("eRole").value = s.role || "employee";
   if (s.company && !COMPANY_LIST.includes(s.company)) $("eCompany").insertAdjacentHTML("beforeend", `<option value="${esc(s.company)}">${esc(s.company)}</option>`);
@@ -591,6 +593,11 @@ $("staffBody").onclick = async e => {
   if (!btn) return;
   const s = staff.find(x => x.uid === btn.dataset.uid);
   if (!s) return;
+  if (btn.dataset.act === "edit") {   // 選這位員工，捲到下方「編輯員工資料」
+    $("eEmp").value = s.uid; fillEdit(); hideMsg($("eMsg"));
+    $("editCard").scrollIntoView({ behavior: "smooth", block: "start" });
+    return;
+  }
   const msg = $("staffMsg");
   btn.disabled = true;
   try {
