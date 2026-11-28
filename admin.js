@@ -682,17 +682,28 @@ $("btnResetPw").onclick = async () => {
 // ===== 手機行事曆訂閱：每人專屬連結（calTokens/{uid}）=====
 async function loadCalLinksAdmin() {
   const body = $("calTokBody");
-  body.innerHTML = `<tr><td colspan="3" class="muted">讀取中…</td></tr>`;
+  body.innerHTML = `<p class="muted">讀取中…</p>`;
   try {
     const snap = await getDocs(collection(db, "calTokens"));
     const has = new Map(snap.docs.map(d => [d.id, d.data()]));
+    const stOf = s => { const t = has.get(s.uid); return !t ? "none" : /^[0-9a-f]{40}$/.test(t.token || "") ? "ok" : "revoked"; };
+    const n = { ok: 0, revoked: 0, none: 0 };
+    staff.forEach(s => n[stOf(s)]++);
+    $("calTokSum").innerHTML = `<span class="ct-pill ok"><b>${n.ok}</b> 人已拿到連結</span>`
+      + `<span class="ct-pill none"><b>${n.none}</b> 人還沒打開</span>`
+      + (n.revoked ? `<span class="ct-pill revoked"><b>${n.revoked}</b> 人已作廢、等重新打開</span>` : "");
+    const LABEL = { ok: "已拿到連結", none: "還沒打開「我的設定」", revoked: "已作廢，等他重新打開" };
     body.innerHTML = staff.map(s => {
-      const t = has.get(s.uid);
-      return `<tr><td><span class="empno">${esc(s.empId)}</span>${esc(s.name)}</td>
-        <td>${t ? '<span class="tag ok">已產生</span>' : '<span class="muted">尚未打開</span>'}</td>
-        <td>${t ? `<button class="small danger" data-ct="${s.uid}">作廢</button>` : ""}</td></tr>`;
-    }).join("") || `<tr><td colspan="3" class="muted">沒有員工</td></tr>`;
-  } catch (e) { body.innerHTML = `<tr><td colspan="3">${esc(errMsg(e))}</td></tr>`; }
+      const st = stOf(s), t = has.get(s.uid);
+      const when = t && t.at ? fmtStamp(t.at) : "";
+      return `<div class="ct-card ${st}">
+        <span class="rq-av">${esc((s.name || "?").slice(0, 1))}</span>
+        <span class="ct-who"><b translate="no">${esc(s.name)}</b><small><span class="empno">${esc(s.empId)}</span>${s.company ? `・${esc(s.company)}` : ""}</small>
+          <span class="ct-st"><i></i>${LABEL[st]}${when && st !== "none" ? `<small>${st === "ok" ? "產生於" : "作廢於"} ${esc(when)}</small>` : ""}</span></span>
+        ${st === "ok" ? `<button class="small ct-void" data-ct="${s.uid}" title="連結外流時使用">作廢</button>` : ""}
+      </div>`;
+    }).join("") || `<p class="muted">沒有員工</p>`;
+  } catch (e) { body.innerHTML = `<p>${esc(errMsg(e))}</p>`; }
 }
 $("calTokBody").addEventListener("click", async e => {
   const btn = e.target.closest("button[data-ct]");

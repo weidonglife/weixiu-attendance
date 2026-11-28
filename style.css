@@ -464,3 +464,27 @@ header.top .who:empty + .lang-btn { margin-left: auto; }
   .rq-acts button { flex: 1; }
   .rq-card { padding: 12px; }
 }
+
+/* ===== 管理後台：手機行事曆訂閱（卡片） ===== */
+.ct-sum { display: flex; flex-wrap: wrap; gap: 8px; margin: 4px 0 12px; }
+.ct-pill { font-size: 13px; padding: 4px 12px; border-radius: 99px; background: #eef0f3; color: var(--muted); }
+.ct-pill b { font-size: 15px; margin-right: 2px; }
+.ct-pill.ok { background: #e6f4ec; color: var(--green); }
+.ct-pill.revoked { background: #fdf1e3; color: var(--orange); }
+.ct-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 10px; }
+.ct-card { display: flex; align-items: center; gap: 10px; border: 1px solid var(--line); border-radius: 12px; padding: 12px; background: #fff; }
+.ct-card.none { background: #fafbfc; }
+.ct-card.none .rq-av { background: #eef0f3; color: var(--muted); }
+.ct-who { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.35; }
+.ct-who b { font-size: 15px; color: var(--text); }
+.ct-who > small { color: var(--muted); font-size: 12px; }
+.ct-who .empno { min-width: 0; margin-right: 0; font-size: 12px; }
+.ct-st { display: flex; flex-wrap: wrap; align-items: center; gap: 0 6px; margin-top: 4px; font-size: 13px; color: var(--muted); }
+.ct-st i { width: 8px; height: 8px; border-radius: 50%; background: #c4cad3; }
+.ct-st small { width: 100%; padding-left: 14px; font-size: 12px; color: var(--muted); }
+.ct-card.ok .ct-st { color: var(--green); }
+.ct-card.ok .ct-st i { background: var(--green); }
+.ct-card.revoked .ct-st { color: var(--orange); }
+.ct-card.revoked .ct-st i { background: var(--orange); }
+button.ct-void { flex: none; background: #fff; color: var(--red); border: 1px solid #f0c9c9; }
+button.ct-void[data-sure="1"] { background: var(--red); color: #fff; border-color: var(--red); }

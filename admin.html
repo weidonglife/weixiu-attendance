@@ -11,7 +11,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700&family=Space+Grotesk:wght@700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=57">
+<link rel="stylesheet" href="style.css?v=58">
 </head>
 <body>
 <header class="top">
@@ -82,12 +82,8 @@
         <p class="muted">每位同仁在「我的設定」會拿到自己專屬的訂閱連結。內容和全員版一樣：公司活動、放假，以及已核准的請假（只寫「請假」，假別請在系統裡查看）。帳號停用後，連結會變成空的日曆。<br>
           如果某人的連結外流，按「作廢」，舊連結就會失效；他下次打開「我的設定」會自動拿到新連結，需要重新訂閱一次。</p>
         <div id="ctMsg" class="msg hidden"></div>
-        <div class="table-scroll">
-          <table>
-            <thead><tr><th>員工</th><th>連結</th><th></th></tr></thead>
-            <tbody id="calTokBody"></tbody>
-          </table>
-        </div>
+        <div id="calTokSum" class="ct-sum"></div>
+        <div id="calTokBody" class="ct-grid"></div>
       </div>
     </section>
 
@@ -391,6 +387,6 @@
   </div>
 </div>
 
-<script type="module" src="admin.js?v=55"></script>
+<script type="module" src="admin.js?v=56"></script>
 </body>
 </html>
