@@ -7,7 +7,7 @@ import {
   LEAVE_LABEL, STATUS_INFO, reqTitle, reqWhen, reqSortKey,
   computeMonthReport, leaveBalanceOverview, fmtTimeSec, OT_COMP_LABEL,
   isPart, EMP_TYPE_LABEL, closureWins, closureOf, closureText, notify, callNotify, NOTIFY_URL, annualEntitlement, workMinutes, FULLTIME_YEAR_HOURS, addMonths, HOURS_PER_DAY,
-  normApproval, topRole, TOP_LABEL, PENDING, stageText, reviewNotes, approvedByText, leaveListOf, LL_KEYS, LL_DAYS, addDays, timelineHtml, annualPeriodInfo, compLots, compPayDeadline
+  normApproval, topRole, TOP_LABEL, PENDING, stageText, reviewNotes, approvedByText, leaveListOf, LL_KEYS, LL_DAYS, addDays, timelineHtml, fmtStamp, finalApprover, annualPeriodInfo, compLots, compPayDeadline
 } from "./common.js?v=27";
 import { startCalendar } from "./calendar.js?v=17";
 import { resetPassword, resetDevice } from "./acct.js?v=1";
@@ -1049,6 +1049,65 @@ async function reqsOf(empId) {
 }
 function statusTag(r) { return tagsHtml([STATUS_INFO[r.status] || ["gray", r.status]]); }
 
+
+// ===== 簽核中的單：卡片 =====
+function waitText(ms) {
+  if (!ms) return "";
+  const h = Math.max(0, Math.floor((Date.now() - ms) / 3600000));
+  return h < 1 ? "剛送到" : h < 24 ? `已等 ${h} 小時` : `已等 ${Math.floor(h / 24)} 天${h % 24 ? ` ${h % 24} 小時` : ""}`;
+}
+function daysAway(r, today) {
+  const d = r.kind === "leave" ? r.startDate : r.date;
+  if (!d) return "";
+  const n = Math.round((Date.parse(d) - Date.parse(today)) / 86400000);
+  return n === 0 ? ["今天", "warn"] : n === 1 ? ["明天", "warn"] : n > 1 ? [`${n} 天後`, "gray"] : [`${-n} 天前`, "late"];
+}
+function reqSteps(r) {
+  const steps = [];
+  steps.push({ s: "done", role: "送出申請", name: r.name, sub: fmtStamp(r.createdAt) });
+  if (r.supervisorEmpId || r.supBy) {
+    const done = !!r.supBy, cur = r.status === "pending_supervisor";
+    const since = cur ? tsMs(r.createdAt) : null;
+    steps.push({ s: done ? "done" : cur ? "cur" : "todo", role: "直屬主管", name: staffName(r.supBy || r.supervisorEmpId),
+      sub: done ? `${fmtStamp(r.supAt)} 核准` : cur ? waitText(since) : "", late: cur && since && Date.now() - since > (remindHours || 24) * 3600000 });
+  }
+  const f = finalApprover(approval, r.empId);
+  const curF = r.status === "pending_admin" || r.status === "pending";
+  const sinceF = curF ? tsMs(r.supAt || r.createdAt) : null;
+  steps.push({ s: curF ? "cur" : "todo", role: f ? TOP_LABEL[topRole(approval, f)] : "管理員", name: f ? staffName(f) : "代為核定",
+    sub: curF ? waitText(sinceF) : "最後核定", late: curF && sinceF && Date.now() - sinceF > (remindHours || 24) * 3600000 });
+  const alsoChief = curF && f && topRole(approval, f) === "deputy" && approval.chief && r.empId !== approval.chief
+    ? `<div class="rq-also">主官 ${esc(staffName(approval.chief))} 也可以核定</div>` : "";
+  return `<ol class="rq-steps">${steps.map((x, i) => `<li class="${x.s}${x.late ? " late" : ""}"><span class="dot">${x.s === "done" ? "✓" : i + 1}</span>
+    <span class="txt"><em>${esc(x.role)}</em><b translate="no">${esc(x.name)}</b>${x.sub ? `<small>${esc(x.sub)}</small>` : ""}</span></li>`).join("")}</ol>${alsoChief}`;
+}
+function reqCardHtml(r, bal, today) {
+  const emp = staff.find(s => s.empId === r.empId) || {};
+  const away = daysAway(r, today);
+  const typeCls = r.kind === "overtime" ? "ot" : r.leaveType === "sick" || r.leaveType === "hospital" ? "sick" : r.leaveType === "annual" || r.leaveType === "comp" ? "annual" : "personal";
+  const rows = [["事由", r.reason], ...(r.agentName ? [["代理人", r.agentName]] : []), ...(r.supNote ? [["主管意見", r.supNote]] : []), ...(bal ? [["餘額", bal]] : [])];
+  return `<div class="req rq-card">
+    <div class="rq-head">
+      <span class="rq-av">${esc((r.name || "?").slice(0, 1))}</span>
+      <span class="rq-who"><b translate="no">${esc(r.name)}</b><small><span class="empno">${esc(r.empId)}</span>${emp.company ? `・${esc(emp.company)}` : ""}</small></span>
+      ${statusTag(r)}
+    </div>
+    <div class="rq-what">
+      <span class="rq-type ${typeCls}">${esc(reqTitle(r))}</span>
+      <span class="rq-hours">${r.hours}<small> 小時</small></span>
+      <span class="rq-when">${esc(reqWhen(r))}</span>
+      ${away ? `<span class="tag ${away[1]}">${away[0]}</span>` : ""}
+    </div>
+    <dl class="rq-info">${rows.map(([k, v]) => `<dt>${k}</dt><dd>${esc(v || "—")}</dd>`).join("")}</dl>
+    ${reqSteps(r)}
+    ${r.empId === me.empId ? `<div class="meta muted">本人的申請不能自己核准</div>` : `<div class="acts rq-acts">
+      <input placeholder="意見（選填）" data-note="${r.id}">
+      <button class="small" data-act="approve" data-id="${r.id}">代為核准</button>
+      <button class="small danger" data-act="reject" data-id="${r.id}">駁回</button>
+    </div>`}
+  </div>`;
+}
+
 async function loadPendingRequests() {
   const body = $("reqBody");
   try {
@@ -1074,19 +1133,7 @@ async function loadPendingRequests() {
           && ["pending_supervisor", "pending_admin", "approved"].includes(x.status)).reduce((a, x) => a + x.hours, 0);
         bal = `該員工本月加班累計 ${month} 小時` + (month > 46 ? "（⚠ 超過 46 小時）" : "");
       }
-      parts.push(`<div class="req">
-        <div class="top"><span class="title">${esc(r.name)}（${esc(r.empId)}）・${esc(reqTitle(r))}・${r.hours} 小時</span>${statusTag(r)}</div>
-        <div class="meta">${esc(reqWhen(r))}</div>
-        <div class="meta">事由：${esc(r.reason)}</div>${r.agentName ? `<div class="meta">代理人：${esc(r.agentName)}</div>` : ""}
-        ${timelineHtml(r, staffName)}
-        ${r.supNote ? `<div class="meta">主管意見：${esc(r.supNote)}</div>` : ""}
-        <div class="meta">⏳ ${esc(stageText(approval, r, staffName))}</div>
-        ${bal ? `<div class="meta">${esc(bal)}</div>` : ""}
-        ${r.empId === me.empId ? `<div class="meta muted">本人的申請不能自己核准</div>` : `<div class="acts">
-          <input placeholder="意見（選填）" data-note="${r.id}">
-          <button class="small" data-act="approve" data-id="${r.id}">代為核准</button>
-          <button class="small danger" data-act="reject" data-id="${r.id}">駁回</button>
-        </div>`}</div>`);
+      parts.push(reqCardHtml(r, bal, today));
     }
     body.innerHTML = parts.join("");
   } catch (e) { body.textContent = errMsg(e); }
