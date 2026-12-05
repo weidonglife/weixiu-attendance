@@ -9,7 +9,7 @@ import {
   isPart, EMP_TYPE_LABEL, closureWins, closureOf, closureText, notify, callNotify, NOTIFY_URL, annualEntitlement, workMinutes, FULLTIME_YEAR_HOURS, addMonths, HOURS_PER_DAY,
   normApproval, topRole, TOP_LABEL, PENDING, stageText, reviewNotes, approvedByText, leaveListOf, LL_KEYS, LL_DAYS, addDays, timelineHtml, fmtStamp, finalApprover, annualPeriodInfo, compLots, compPayDeadline
 } from "./common.js?v=27";
-import { startCalendar } from "./calendar.js?v=17";
+import { startCalendar } from "./calendar.js?v=18";
 import { resetPassword, resetDevice } from "./acct.js?v=1";
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import {
@@ -67,13 +67,14 @@ $("loginPw").addEventListener("keydown", e => { if (e.key === "Enter") $("btnLog
 document.querySelectorAll(".btnLogout").forEach(b => b.onclick = () => logout());
 
 // ===== 分頁 =====
-const TABS = ["tToday", "tCal", "tReport", "tStaff", "tCor", "tReq", "tRec", "tSettle", "tOffice", "tHol"];
+const TABS = ["tToday", "tCal", "tReport", "tTrip", "tStaff", "tCor", "tReq", "tRec", "tSettle", "tOffice", "tHol"];
 let calStop = null;
 document.querySelectorAll(".tabs button[data-tab]").forEach(btn => {
   btn.onclick = () => {
     document.querySelectorAll(".tabs button[data-tab]").forEach(b => b.classList.toggle("on", b === btn));
     TABS.forEach(id => $(id).classList.toggle("hidden", id !== btn.dataset.tab));
     if (btn.dataset.tab === "tSettle") loadSettle();
+    if (btn.dataset.tab === "tTrip" && !$("trFrom").value) setTripRange("month");
     btn.scrollIntoView({ block: "nearest", inline: "center", behavior: "smooth" });
     if (btn.dataset.tab === "tCal" && !calStop) { calStop = startCalendar($("calRoot"), { me, full: true, admin: true }); loadCalLinksAdmin(); edInit(); }
   };
@@ -677,6 +678,84 @@ $("btnResetPw").onclick = async () => {
     await loadStaff();
   } catch (e) { showMsg(msg, errMsg(e), "err"); }
   $("btnResetPw").disabled = false;
+};
+
+// ===== 外勤統計：依行事曆「外勤行程」（events.category == "trip"）=====
+const TRIP_START = "2026-11-01";   // 這天以前的行程沒有參與人員
+let tripData = null;
+function setTripRange(kind) {
+  const t = todayStr(), y = t.slice(0, 4), m = Number(t.slice(5, 7));
+  let from, to;
+  const nm = m === 12 ? `${Number(y) + 1}-01-01` : `${y}-${String(m + 1).padStart(2, "0")}-01`;
+  if (kind === "month") { from = `${t.slice(0, 7)}-01`; to = addDays(nm, -1); }
+  else if (kind === "last") { const ly = m === 1 ? Number(y) - 1 : Number(y), lm = m === 1 ? 12 : m - 1; from = `${ly}-${String(lm).padStart(2, "0")}-01`; to = addDays(`${t.slice(0, 7)}-01`, -1); }
+  else { from = `${y}-01-01`; to = `${y}-12-31`; }
+  if (from < TRIP_START) from = TRIP_START;
+  if (to < from) to = from;
+  $("trFrom").value = from; $("trTo").value = to;
+  document.querySelectorAll("[data-tr]").forEach(b => b.classList.toggle("on", b.dataset.tr === kind));
+  loadTrips();
+}
+document.querySelectorAll("[data-tr]").forEach(b => b.onclick = () => setTripRange(b.dataset.tr));
+$("trGo").onclick = () => { document.querySelectorAll("[data-tr]").forEach(b => b.classList.remove("on")); loadTrips(); };
+const dayCount = (a, b) => Math.round((Date.parse(b) - Date.parse(a)) / 86400000) + 1;
+async function loadTrips() {
+  let from = $("trFrom").value, to = $("trTo").value;
+  hideMsg($("trMsg"));
+  if (!from || !to) return showMsg($("trMsg"), "請選開始和結束日期", "err");
+  if (from < TRIP_START) { from = TRIP_START; $("trFrom").value = from; }
+  if (to < from) return showMsg($("trMsg"), "結束日期不能早於開始日期", "err");
+  $("trBody").innerHTML = `<p class="muted">讀取中…</p>`; $("trSum").innerHTML = ""; $("trMore").innerHTML = "";
+  try {
+    // 活動最長 62 天，往前多抓 62 天，才算得到跨進查詢範圍的行程
+    const snap = await getDocs(query(collection(db, "events"), where("startDate", ">=", addDays(from, -62)), where("startDate", "<=", to)));
+    const evs = snap.docs.map(d => ({ id: d.id, ...d.data() }))
+      .filter(e => e.category === "trip" && e.endDate >= from && e.startDate <= to)
+      .sort((a, b) => a.startDate.localeCompare(b.startDate) || a.title.localeCompare(b.title));
+    const per = new Map();
+    const noPeople = [];
+    evs.forEach(e => {
+      const ppl = e.people || [];
+      if (!ppl.length) { noPeople.push(e); return; }
+      const s0 = e.startDate < from ? from : e.startDate, e0 = e.endDate > to ? to : e.endDate;
+      const days = dayCount(s0, e0), place = (e.location || e.title || "").trim();
+      ppl.forEach(p => {
+        const key = p.e || p.n;
+        if (!per.has(key)) { const s = staff.find(x => x.empId === p.e); per.set(key, { empId: p.e || "", name: s ? s.name : p.n, company: s ? s.company : "", trips: [], days: 0, places: new Map() }); }
+        const r = per.get(key);
+        r.trips.push({ ...e, days }); r.days += days; r.places.set(place, (r.places.get(place) || 0) + 1);
+      });
+    });
+    const rows = [...per.values()].sort((a, b) => b.trips.length - a.trips.length || b.days - a.days || a.empId.localeCompare(b.empId));
+    tripData = { from, to, rows, noPeople, evs };
+    const pc = rows.reduce((n, r) => n + r.trips.length, 0), dc = rows.reduce((n, r) => n + r.days, 0);
+    $("trSum").innerHTML = `<span class="ct-pill ok"><b>${evs.length - noPeople.length}</b> 筆外勤行程</span><span class="ct-pill"><b>${rows.length}</b> 人參與</span>`
+      + `<span class="ct-pill"><b>${pc}</b> 人次・<b>${dc}</b> 人天</span>` + (noPeople.length ? `<span class="ct-pill revoked"><b>${noPeople.length}</b> 筆沒填人員</span>` : "");
+    $("trBody").innerHTML = rows.map(r => `<div class="tr-card">
+      <div class="rq-head"><span class="rq-av">${esc((r.name || "?").slice(0, 1))}</span>
+        <span class="rq-who"><b translate="no">${esc(r.name)}</b><small>${r.empId ? `<span class="empno">${esc(r.empId)}</span>` : ""}${r.company ? `・${esc(r.company)}` : ""}</small></span></div>
+      <div class="tr-nums"><span><b>${r.trips.length}</b> 次</span><span><b>${r.days}</b> 天</span></div>
+      <div class="tr-places">${[...r.places.entries()].sort((a, b) => b[1] - a[1]).map(([pl, n]) => `<span class="tr-pl">${esc(pl || "未填地點")}${n > 1 ? ` <b>×${n}</b>` : ""}</span>`).join("")}</div>
+      <details class="tr-list"><summary>每次行程</summary><ul>${r.trips.map(t => `<li><span class="tr-d">${esc(t.startDate.slice(5).replace("-", "/"))}${t.endDate > t.startDate ? `–${esc(t.endDate.slice(5).replace("-", "/"))}` : ""}</span>${esc(t.title)}${t.days > 1 ? `<small>（${t.days} 天）</small>` : ""}</li>`).join("")}</ul></details>
+    </div>`).join("") || `<p class="muted">這段期間沒有外勤行程。</p>`;
+    const idle = staff.filter(s => !per.has(s.empId));
+    $("trMore").innerHTML = (noPeople.length ? `<div class="tr-warn"><b>這些外勤行程沒有填參與人員，沒有算進統計</b>（到行事曆打開行程、選人員後儲存即可）<ul>${noPeople.map(e => `<li><span class="tr-d">${esc(e.startDate.slice(5).replace("-", "/"))}</span>${esc(e.title)}</li>`).join("")}</ul></div>` : "")
+      + (rows.length && idle.length ? `<p class="muted small">這段期間沒有外勤：${idle.map(s => esc(s.name)).join("、")}</p>` : "");
+  } catch (e) { $("trBody").innerHTML = ""; showMsg($("trMsg"), errMsg(e), "err"); }
+}
+$("trXlsx").onclick = async () => {
+  if (!tripData) return showMsg($("trMsg"), "請先查詢", "err");
+  try {
+    await loadXlsx();
+    const { from, to, rows, noPeople } = tripData, wb = XLSX.utils.book_new();
+    addSheet(wb, "外勤統計", ["員工編號 Emp ID", "姓名 Name", "公司 Company", "外勤次數 Trips", "外勤天數 Days", "地點 Places"],
+      rows.map(r => [r.empId, r.name, r.company || "", r.trips.length, r.days, [...r.places.entries()].sort((a, b) => b[1] - a[1]).map(([p, n]) => n > 1 ? `${p}×${n}` : p).join("、")]));
+    const det = [];
+    rows.forEach(r => r.trips.forEach(t => det.push([r.empId, r.name, t.startDate, t.endDate, t.days, t.title, t.location || ""])));
+    addSheet(wb, "外勤明細", ["員工編號 Emp ID", "姓名 Name", "開始 Start", "結束 End", "天數 Days", "行程 Trip", "地點 Location"], det);
+    if (noPeople.length) addSheet(wb, "沒填人員", ["開始 Start", "結束 End", "行程 Trip", "地點 Location"], noPeople.map(e => [e.startDate, e.endDate, e.title, e.location || ""]));
+    XLSX.writeFile(wb, `外勤統計_${from}_${to}.xlsx`);
+  } catch (err) { showMsg($("trMsg"), errMsg(err), "err"); }
 };
 
 // ===== 手機行事曆訂閱：每人專屬連結（calTokens/{uid}）=====

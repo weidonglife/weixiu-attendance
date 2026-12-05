@@ -221,7 +221,7 @@ export function startCalendar(root, opts = {}) {
       <label>地點（選填）</label><input data-f="location" maxlength="60" value="${esc(v.location)}">
       <label>說明（選填）</label><textarea data-f="note" maxlength="300" rows="4">${esc(v.note)}</textarea>
       <label>類別</label><select data-f="category">${Object.entries(CAT).map(([k, [n]]) => `<option value="${k}"${k === (v.category || "") ? " selected" : ""}>${n}</option>`).join("")}</select>
-      <label>人員（選填，可複選）</label>
+      <label>人員（可複選；外勤行程必填）</label>
       <div class="pp" data-f="people">${(() => {
         const on = new Set((v.people || []).map(p => p.e));
         const known = new Set(dirList.map(x => x.empId));
@@ -257,6 +257,7 @@ export function startCalendar(root, opts = {}) {
     if (!d.allDay) { d.startTime = g("startTime").value; d.endTime = g("endTime").value; }
     if (!d.title) return fmsg("請輸入活動名稱", "err");
     if (!d.startDate) return fmsg("請選開始日期", "err");
+    if (d.category === "trip" && !d.people.length) return fmsg("外勤行程請選參與人員（外勤統計要用）", "err");
     if (d.endDate < d.startDate) return fmsg("結束日期不能早於開始日期", "err");
     if (addDays(d.startDate, 61) < d.endDate) return fmsg("活動最長 62 天", "err");
     if (!d.allDay && d.startDate === d.endDate && d.endTime <= d.startTime) return fmsg("結束時間要晚於開始時間", "err");

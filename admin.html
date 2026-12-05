@@ -11,7 +11,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700&family=Space+Grotesk:wght@700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=58">
+<link rel="stylesheet" href="style.css?v=59">
 </head>
 <body>
 <header class="top">
@@ -48,6 +48,7 @@
       <button data-tab="tToday" class="on">每日出勤</button>
       <button data-tab="tCal">行事曆</button>
       <button data-tab="tReport">月報表</button>
+      <button data-tab="tTrip">外勤統計</button>
       <button data-tab="tStaff">員工管理</button>
       <button data-tab="tCor">補打卡審核 <span id="corCount"></span></button>
       <button data-tab="tReq">請假／加班審核 <span id="reqCount"></span></button>
@@ -338,6 +339,24 @@
     </section>
 
     <!-- 公司位置 -->
+    <section id="tTrip" class="hidden">
+      <div class="card">
+        <div class="row" style="align-items:center">
+          <h2 style="margin:0">外勤統計</h2>
+          <button id="trXlsx" class="secondary" style="flex:0 0 auto">下載 Excel</button>
+        </div>
+        <p class="muted">依行事曆的「外勤行程」計算：一筆行程算 1 次，跨天的行程依日曆天數算天數；同一筆行程有幾位參與人員，每人各算 1 次。2026-11-01 以前的行程沒有填參與人員，所以從 11/1 開始統計。</p>
+        <div class="tr-ctl">
+          <span class="tr-presets"><button class="small secondary" data-tr="month">本月</button><button class="small secondary" data-tr="last">上月</button><button class="small secondary" data-tr="year">今年</button></span>
+          <span class="tr-range"><input type="date" id="trFrom" min="2026-11-01"> ～ <input type="date" id="trTo" min="2026-11-01"><button class="small" id="trGo">查詢</button></span>
+        </div>
+        <div id="trMsg" class="msg hidden"></div>
+        <div id="trSum" class="ct-sum"></div>
+        <div id="trBody" class="tr-grid"></div>
+        <div id="trMore"></div>
+      </div>
+    </section>
+
     <section id="tSettle" class="hidden">
       <div class="card">
         <div class="row" style="align-items:center">
@@ -387,6 +406,6 @@
   </div>
 </div>
 
-<script type="module" src="admin.js?v=56"></script>
+<script type="module" src="admin.js?v=57"></script>
 </body>
 </html>

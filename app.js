@@ -14,7 +14,7 @@ import {
 import { onAuthStateChanged, updatePassword, EmailAuthProvider, reauthenticateWithCredential } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { adoptUserLang, setLangSaver } from "./i18n.js?v=10";
 import { startBoard } from "./board.js?v=30";
-import { startCalendar } from "./calendar.js?v=17";
+import { startCalendar } from "./calendar.js?v=18";
 import { resetPassword, resetDevice, plainEmp } from "./acct.js?v=1";
 import {
   doc, getDoc, setDoc, updateDoc, addDoc, deleteDoc, collection, query, where, getDocs, serverTimestamp, onSnapshot,
