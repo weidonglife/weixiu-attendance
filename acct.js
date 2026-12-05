@@ -2,7 +2,7 @@
 //   重設手機：把 deviceId 清空，員工下次登入時自動綁定新手機
 //   重設密碼：建立一個新的登入帳號（新密碼），把員工資料原封不動複製過去，舊帳號停用
 //   「帳號管理」的同仁只能處理一般員工（不能處理管理員或其他帳號管理）；資料庫規則也會檢查
-import { firebaseConfig, db, makeEmail } from "./common.js?v=27";
+import { firebaseConfig, db, makeEmail } from "./common.js?v=28";
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getAuth, createUserWithEmailAndPassword, signOut } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { doc, updateDoc, writeBatch, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";

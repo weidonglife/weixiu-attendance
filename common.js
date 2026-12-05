@@ -375,8 +375,30 @@ export function reviewTimeline(r, nameOf = x => x) {
     const who = `${TOP_LABEL[fin[2]] || ""} ${nameOf(fin[0])}`.trim();
     out.push([ok ? "✅" : "❌", `${at(fin[1])}　${who} ${admin ? (ok ? "代為核准" : "駁回") : (ok ? "核定" : "駁回")}`]);
   }
-  if (r.status === "cancelled") out.push(["🚫", `${r.cancelledAt ? at(r.cancelledAt) + "　" : ""}${revoked ? `管理員 ${nameOf(r.cancelledBy)} 撤銷核准` : "員工自行取消"}`]);
+  const logs = Array.isArray(r.cancelLog) ? r.cancelLog : [];
+  logs.forEach(c => out.push(["🔁", `${at(c.at)}　${c.mode === "full" ? `全部銷假（退回 ${c.from} 小時）` : `部分銷假：${c.from} → ${c.to} 小時（原本 ${c.fromWhen || ""}）`}，${cancelByText(c, nameOf)}`]));
+  if (r.status === "cancelled" && !(logs.length && logs[logs.length - 1].mode === "full"))
+    out.push(["🚫", `${r.cancelledAt ? at(r.cancelledAt) + "　" : ""}${revoked ? `管理員 ${nameOf(r.cancelledBy)} 撤銷核准` : "員工自行取消"}`]);
   return out;
+}
+
+// ===== 銷假 =====
+export const CANCEL_DAYS = 7;   // 假結束後幾天內可以申請銷假
+export function canCancelLeave(r, today) {
+  return r.kind === "leave" && r.status === "approved" && r.endDate >= addDays(today, -CANCEL_DAYS);
+}
+export const cancelNewWhen = c => reqWhen({ kind: "leave", startDate: c.newStartDate, endDate: c.newEndDate, startHour: c.newStartHour, endHour: c.newEndHour });
+export const cancelOrigWhen = c => reqWhen({ kind: "leave", startDate: c.origStartDate, endDate: c.origEndDate, startHour: c.origStartHour, endHour: c.origEndHour });
+// 一句話說明這張銷假要改成什麼
+export function cancelText(c) {
+  return c.mode === "full"
+    ? `全部銷假，退回 ${c.origHours} 小時`
+    : `實際請假改成 ${cancelNewWhen(c)}，共 ${c.newHours} 小時（退回 ${Math.round((c.origHours - c.newHours) * 100) / 100} 小時）`;
+}
+function cancelByText(c, nameOf) {
+  if (c.role === "admin") return `管理員 ${nameOf(c.by)} 代為核准`;
+  if (c.role === "chief" || c.role === "deputy") return `${TOP_LABEL[c.role]} ${nameOf(c.by)} 核定`;
+  return `直屬主管 ${nameOf(c.by)} 核准`;
 }
 
 // 誰核准的（已核准的單）

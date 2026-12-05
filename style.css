@@ -511,3 +511,16 @@ button.ct-void[data-sure="1"] { background: var(--red); color: #fff; border-colo
 .tr-list small { color: var(--muted); }
 .tr-warn { margin-top: 14px; padding: 10px 12px; border-radius: 10px; background: #fdf4e3; color: #8a5a00; font-size: 13px; }
 @media (max-width: 600px) { .tr-range { width: 100%; } .tr-range input { flex: 1; min-width: 0; padding-left: 6px; padding-right: 6px; } }
+
+/* ===== 銷假 ===== */
+.cx-box { margin-top: 10px; padding: 10px 12px; border-radius: 10px; background: #f6f8fb; border: 1px solid var(--line); display: flex; flex-direction: column; gap: 6px; font-size: 14px; }
+.cx-box.pending { background: #fdf4e3; border-color: #f3dfb8; }
+.cx-box label.chk { margin: 0; }
+.cx-box > input { width: 100%; }
+.cx-part { display: flex; flex-direction: column; gap: 6px; padding-left: 4px; }
+.cx-row { display: flex; gap: 6px; align-items: center; }
+.cx-row input[type=date] { flex: 1; min-width: 0; }
+.cx-row select { width: auto; }
+.cx-calc.err { color: var(--red); }
+.cx-box .acts { margin-top: 2px; }
+.rq-type.cx { background: #efe7fb; color: #6b3fb5; }

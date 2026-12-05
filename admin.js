@@ -7,10 +7,11 @@ import {
   LEAVE_LABEL, STATUS_INFO, reqTitle, reqWhen, reqSortKey,
   computeMonthReport, leaveBalanceOverview, fmtTimeSec, OT_COMP_LABEL,
   isPart, EMP_TYPE_LABEL, closureWins, closureOf, closureText, notify, callNotify, NOTIFY_URL, annualEntitlement, workMinutes, FULLTIME_YEAR_HOURS, addMonths, HOURS_PER_DAY,
-  normApproval, topRole, TOP_LABEL, PENDING, stageText, reviewNotes, approvedByText, leaveListOf, LL_KEYS, LL_DAYS, addDays, timelineHtml, fmtStamp, finalApprover, annualPeriodInfo, compLots, compPayDeadline
-} from "./common.js?v=27";
-import { startCalendar } from "./calendar.js?v=18";
-import { resetPassword, resetDevice } from "./acct.js?v=1";
+  normApproval, topRole, TOP_LABEL, PENDING, stageText, reviewNotes, approvedByText, leaveListOf, LL_KEYS, LL_DAYS, addDays, timelineHtml, fmtStamp, finalApprover, annualPeriodInfo, compLots, compPayDeadline, cancelText
+} from "./common.js?v=28";
+import { reviewCancel } from "./cancel.js?v=1";
+import { startCalendar } from "./calendar.js?v=19";
+import { resetPassword, resetDevice } from "./acct.js?v=2";
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import {
   getAuth, onAuthStateChanged, createUserWithEmailAndPassword, signOut
@@ -1128,6 +1129,7 @@ $("stXlsx").onclick = async () => {
   } catch (err) { showMsg($("stMsg"), errMsg(err), "err"); }
 };
 
+let pendingCans = [];
 let pendingReqs = [];
 const reqCache = {}; // empId → 該員工所有申請（算餘額用）
 async function reqsOf(empId) {
@@ -1154,7 +1156,7 @@ function daysAway(r, today) {
 }
 function reqSteps(r) {
   const steps = [];
-  steps.push({ s: "done", role: "送出申請", name: r.name, sub: fmtStamp(r.createdAt) });
+  steps.push({ s: "done", role: r._cancel ? "申請銷假" : "送出申請", name: r.name, sub: fmtStamp(r.createdAt) });
   if (r.supervisorEmpId || r.supBy) {
     const done = !!r.supBy, cur = r.status === "pending_supervisor";
     const since = cur ? tsMs(r.createdAt) : null;
@@ -1175,7 +1177,9 @@ function reqCardHtml(r, bal, today) {
   const emp = staff.find(s => s.empId === r.empId) || {};
   const away = daysAway(r, today);
   const typeCls = r.kind === "overtime" ? "ot" : r.leaveType === "sick" || r.leaveType === "hospital" ? "sick" : r.leaveType === "annual" || r.leaveType === "comp" ? "annual" : "personal";
-  const rows = [["事由", r.reason], ...(r.agentName ? [["代理人", r.agentName]] : []), ...(r.supNote ? [["主管意見", r.supNote]] : []), ...(bal ? [["餘額", bal]] : [])];
+  const rows = r._cancel
+    ? [["銷假內容", cancelText(r._cancel)], ["銷假原因", r.reason], ...(r.supNote ? [["主管意見", r.supNote]] : [])]
+    : [["事由", r.reason], ...(r.agentName ? [["代理人", r.agentName]] : []), ...(r.supNote ? [["主管意見", r.supNote]] : []), ...(bal ? [["餘額", bal]] : [])];
   return `<div class="req rq-card">
     <div class="rq-head">
       <span class="rq-av">${esc((r.name || "?").slice(0, 1))}</span>
@@ -1183,7 +1187,7 @@ function reqCardHtml(r, bal, today) {
       ${statusTag(r)}
     </div>
     <div class="rq-what">
-      <span class="rq-type ${typeCls}">${esc(reqTitle(r))}</span>
+      ${r._cancel ? `<span class="rq-type cx">銷假</span>` : ""}<span class="rq-type ${typeCls}">${esc(reqTitle(r))}</span>
       <span class="rq-hours">${r.hours}<small> 小時</small></span>
       <span class="rq-when">${esc(reqWhen(r))}</span>
       ${away ? `<span class="tag ${away[1]}">${away[0]}</span>` : ""}
@@ -1202,8 +1206,16 @@ async function loadPendingRequests() {
   const body = $("reqBody");
   try {
     Object.keys(reqCache).forEach(k => delete reqCache[k]);
-    const snap = await getDocs(query(collection(db, "requests"), where("status", "in", ["pending_supervisor", "pending_admin"])));
-    pendingReqs = snap.docs.map(d => ({ id: d.id, ...d.data() })).sort((a, b) => reqSortKey(a).localeCompare(reqSortKey(b)));
+    const [snap, csnap] = await Promise.all([
+      getDocs(query(collection(db, "requests"), where("status", "in", ["pending_supervisor", "pending_admin"]))),
+      getDocs(query(collection(db, "leaveCancels"), where("status", "in", ["pending_supervisor", "pending_admin"]))).catch(() => ({ docs: [] }))
+    ]);
+    pendingCans = csnap.docs.map(d => ({ id: d.id, ...d.data() }));
+    // 銷假也排進同一個清單（用原本假單的時段排序）
+    const asReq = c => ({ ...c, id: "c:" + c.id, _cancel: c, kind: "leave", hours: c.origHours,
+      startDate: c.origStartDate, endDate: c.origEndDate, startHour: c.origStartHour, endHour: c.origEndHour });
+    pendingReqs = [...snap.docs.map(d => ({ id: d.id, ...d.data() })), ...pendingCans.map(asReq)]
+      .sort((a, b) => reqSortKey(a).localeCompare(reqSortKey(b)));
     $("reqCount").textContent = pendingReqs.length ? `(${pendingReqs.length})` : "";
     counts.req = pendingReqs.length; renderBanner();
     if (!pendingReqs.length) { body.innerHTML = "目前沒有簽核中的申請"; return; }
@@ -1211,6 +1223,7 @@ async function loadPendingRequests() {
     const parts = [];
     for (const r of pendingReqs) {
       let bal = "";
+      if (r._cancel) { parts.push(reqCardHtml(r, "", today)); continue; }
       if (r.kind === "leave" && (r.leaveType === "annual" || r.leaveType === "comp")) {
         const emp = staff.find(s => s.empId === r.empId);
         const b = computeBalances(await reqsOf(r.empId), emp ? emp.hireDate : null, today, emp);
@@ -1236,6 +1249,17 @@ $("reqBody").onclick = async e => {
   if (!r) return;
   const note = (document.querySelector(`#reqBody input[data-note="${r.id}"]`)?.value || "").trim();
   btn.disabled = true;
+  if (r._cancel) {
+    const ok = btn.dataset.act === "approve";
+    try {
+      await reviewCancel(r._cancel, { ok, step: "admin", me, note, approval });
+      notify("cancel", r._cancel.id);
+      showMsg($("reqMsg"), ok ? `已代為核准 ${r.name} 的銷假，假單已更新、時數已退回` : `已駁回 ${r.name} 的銷假，原本的假不變`, "ok");
+      await loadApprovedLeaves();
+      loadPendingRequests(); loadRecords(); loadDay(); loadReport();
+    } catch (err) { showMsg($("reqMsg"), errMsg(err), "err"); btn.disabled = false; }
+    return;
+  }
   try {
     await updateDoc(doc(db, "requests", r.id), {
       status: btn.dataset.act === "approve" ? "approved" : "rejected",

@@ -9,13 +9,15 @@ import {
   reqTitle, reqWhen, reqSortKey, leaveOverlaps, fmtDateStr
   , isPart, notify, callNotify, NOTIFY_URL, LINE_OA_ID, addDays, closureWins
   , normApproval, topRole, routeOf, afterSupervisor, canFinal, finalApprover, routeMsg, stageText, reviewNotes,
-  approvedByText, TOP_LABEL, PENDING, leaveListOf, LL_DAYS, LEAVE_LABEL, timelineHtml, EVENT_CATS
-} from "./common.js?v=27";
+  approvedByText, TOP_LABEL, PENDING, leaveListOf, LL_DAYS, LEAVE_LABEL, timelineHtml, EVENT_CATS,
+  canCancelLeave, cancelText, cancelOrigWhen, CANCEL_DAYS
+} from "./common.js?v=28";
+import { submitCancel, withdrawCancel, reviewCancel } from "./cancel.js?v=1";
 import { onAuthStateChanged, updatePassword, EmailAuthProvider, reauthenticateWithCredential } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
-import { adoptUserLang, setLangSaver } from "./i18n.js?v=10";
-import { startBoard } from "./board.js?v=30";
-import { startCalendar } from "./calendar.js?v=18";
-import { resetPassword, resetDevice, plainEmp } from "./acct.js?v=1";
+import { adoptUserLang, setLangSaver } from "./i18n.js?v=11";
+import { startBoard } from "./board.js?v=31";
+import { startCalendar } from "./calendar.js?v=19";
+import { resetPassword, resetDevice, plainEmp } from "./acct.js?v=2";
 import {
   doc, getDoc, setDoc, updateDoc, addDoc, deleteDoc, collection, query, where, getDocs, serverTimestamp, onSnapshot,
   writeBatch, Timestamp
@@ -29,6 +31,7 @@ let me = null;        // 目前登入員工的資料
 let office = null;    // 公司位置設定
 let holidays = new Map(); // 國定假日
 let myReqs = [];      // 我的請假／加班申請
+let myCancels = {};   // 我的銷假申請（依假單編號）
 let mode = "office";  // office | field
 let boardStop = null; // 今日出勤看板（點分頁時才啟動）
 let calStop = null;   // 出勤月曆＋公司行事曆（點分頁時才啟動；主管看完整版）
@@ -857,8 +860,12 @@ $("btnOT").onclick = async () => {
 
 async function loadRequests() {
   try {
-    const snap = await getDocs(query(collection(db, "requests"), where("empId", "==", me.empId)));
+    const [snap, csnap] = await Promise.all([
+      getDocs(query(collection(db, "requests"), where("empId", "==", me.empId))),
+      getDocs(query(collection(db, "leaveCancels"), where("empId", "==", me.empId))).catch(() => ({ docs: [] }))
+    ]);
     myReqs = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+    myCancels = Object.fromEntries(csnap.docs.map(d => [d.id, { id: d.id, ...d.data() }]));
     renderBalances();
     renderMyRequests();
   } catch (e) {
@@ -911,10 +918,104 @@ function renderMyRequests() {
       ${noteLines(r)}
       ${r.status === "pending_supervisor" || r.status === "pending_admin"
         ? `<div class="acts"><button class="small secondary" data-cancel="${r.id}">取消申請</button></div>` : ""}
+      ${cancelBlock(r)}
     </div>`).join("") : "尚無申請";
 }
 
+// ===== 銷假：已核准、結束不超過 7 天的假，可以全部或部分銷假（要主管核准）=====
+function cancelBlock(r) {
+  if (r.kind !== "leave") return "";
+  const c = myCancels[r.id];
+  if (c && PENDING.includes(c.status)) {
+    const st = stageText(approval, c, nameOf);
+    return `<div class="cx-box pending"><b>🔁 銷假審核中</b><div>${esc(cancelText(c))}</div><div class="muted">原因：${esc(c.reason)}${st ? `<br>⏳ ${esc(st)}` : ""}</div>
+      <div class="acts"><button class="small secondary" data-cwd="${r.id}">撤回銷假</button></div></div>`;
+  }
+  if (!canCancelLeave(r, todayStr())) return "";
+  const rej = c && c.status === "rejected"
+    ? `<div class="meta">❌ 上次的銷假被駁回${c.finalNote || c.supNote ? `：${esc(c.finalNote || c.supNote)}` : ""}</div>` : "";
+  return `${rej}<div class="acts"><button class="small secondary" data-cx="${r.id}">銷假</button></div><div class="cx-form hidden" data-cxf="${r.id}"></div>`;
+}
+const hourSel = (k, v, lo = 8, hi = 17) => `<select data-cx-f="${k}">${Array.from({ length: hi - lo + 1 }, (_, i) => i + lo)
+  .map(h => `<option value="${h}"${h === v ? " selected" : ""}>${String(h).padStart(2, "0")}:00</option>`).join("")}</select>`;
+function openCancelForm(r) {
+  const box = document.querySelector(`[data-cxf="${r.id}"]`);
+  box.innerHTML = `<div class="cx-box">
+    <b>銷假</b><div class="muted">原本：${esc(reqWhen(r))}，${r.hours} 小時</div>
+    <label class="chk"><input type="radio" name="cxm-${r.id}" value="full" checked> 全部銷假（這次假都沒有休）</label>
+    <label class="chk"><input type="radio" name="cxm-${r.id}" value="partial"> 部分銷假（只休了其中一段）</label>
+    <div class="cx-part hidden">
+      <div class="muted">實際請假的時段：</div>
+      <div class="cx-row"><input type="date" data-cx-f="sd" value="${r.startDate}" min="${r.startDate}" max="${r.endDate}">${hourSel("sh", r.startHour)}</div>
+      <div class="cx-row"><span>到</span><input type="date" data-cx-f="ed" value="${r.endDate}" min="${r.startDate}" max="${r.endDate}">${hourSel("eh", r.endHour)}</div>
+      <div class="cx-calc muted"></div>
+    </div>
+    <input data-cx-f="reason" maxlength="300" placeholder="銷假原因（必填，例如：行程取消、提早回來上班）">
+    <div class="acts"><button class="small" data-cxs="${r.id}">送出銷假</button><button class="small secondary" data-cxc="${r.id}">取消</button></div>
+    <div class="msg hidden" data-cxm="${r.id}"></div></div>`;
+  box.classList.remove("hidden");
+  const upd = () => {
+    const part = box.querySelector(`input[name="cxm-${r.id}"]:checked`).value === "partial";
+    box.querySelector(".cx-part").classList.toggle("hidden", !part);
+    if (part) { const { hours, error } = checkCancelPart(r, cancelDraft(box)); const el = box.querySelector(".cx-calc"); el.classList.toggle("err", !!error); el.textContent = error || `實際請假 ${fmtHours(hours)}（${hours} 小時），退回 ${Math.round((r.hours - hours) * 100) / 100} 小時`; }
+  };
+  box.querySelectorAll("input, select").forEach(el => el.addEventListener("change", upd));
+  upd();
+}
+function cancelDraft(box) {
+  const g = k => box.querySelector(`[data-cx-f="${k}"]`).value;
+  return { startDate: g("sd"), endDate: g("ed"), startHour: Number(g("sh")), endHour: Number(g("eh")) };
+}
+function checkCancelPart(r, d) {
+  if (!d.startDate || !d.endDate) return { hours: 0, error: "請選擇日期" };
+  const k = (dt, h) => `${dt} ${String(h).padStart(2, "0")}`;
+  if (k(d.startDate, d.startHour) < k(r.startDate, r.startHour) || k(d.endDate, d.endHour) > k(r.endDate, r.endHour))
+    return { hours: 0, error: "實際請假的時段要在原本的假單範圍內" };
+  if (k(d.endDate, d.endHour) <= k(d.startDate, d.startHour)) return { hours: 0, error: "結束要晚於開始" };
+  const lt = LEAVE_TYPES.find(x => x.key === r.leaveType);
+  if (lt && lt.fullDay && (d.startHour > 8 || d.endHour < 17)) return { hours: 0, error: `${lt.label}要以整天為單位（08:00 到 17:00）` };
+  const hours = calcLeaveHours(d, holidays);
+  if (hours <= 0) return { hours, error: "這段時間都不是上班時間，如果整段都沒休，請選「全部銷假」" };
+  if (hours >= r.hours) return { hours, error: "實際請假的時數要比原本少；沒有變的話不用銷假" };
+  return { hours, error: "" };
+}
+async function sendCancel(r, box) {
+  const m = box.querySelector(`[data-cxm="${r.id}"]`);
+  const mode = box.querySelector(`input[name="cxm-${r.id}"]:checked`).value;
+  const reason = box.querySelector('[data-cx-f="reason"]').value.trim();
+  let newPart = null;
+  if (mode === "partial") {
+    const d = cancelDraft(box), { hours, error } = checkCancelPart(r, d);
+    if (error) return showMsg(m, error, "err");
+    newPart = { ...d, hours };
+  }
+  if (!reason) return showMsg(m, "請填寫銷假原因", "err");
+  const btn = box.querySelector(`[data-cxs="${r.id}"]`); btn.disabled = true;
+  try {
+    const route = routeOf(approval, me);
+    await submitCancel(me, r, route, { mode, reason, newPart });
+    notify("cancel", r.id);
+    await loadRequests();
+    showMsg($("reqMsg"), `已送出銷假申請，${stageText(approval, { ...route, empId: me.empId }, nameOf).replace(/^等待/, "等待") || "等待審核"}。核准前，原本的假照樣算。`, "ok");
+    document.querySelector(`[data-cwd="${r.id}"]`)?.closest(".req")?.scrollIntoView({ behavior: "smooth", block: "center" });
+  } catch (e) { showMsg(m, errMsg(e), "err"); btn.disabled = false; }
+}
+
 $("reqList").onclick = async e => {
+  const cx = e.target.closest("button[data-cx]");
+  if (cx) { const r = myReqs.find(x => x.id === cx.dataset.cx); if (r) { cx.closest(".acts").classList.add("hidden"); openCancelForm(r); } return; }
+  const cxc = e.target.closest("button[data-cxc]");
+  if (cxc) { const box = document.querySelector(`[data-cxf="${cxc.dataset.cxc}"]`); box.classList.add("hidden"); box.innerHTML = ""; document.querySelector(`[data-cx="${cxc.dataset.cxc}"]`)?.closest(".acts").classList.remove("hidden"); return; }
+  const cxs = e.target.closest("button[data-cxs]");
+  if (cxs) { const r = myReqs.find(x => x.id === cxs.dataset.cxs); if (r) sendCancel(r, document.querySelector(`[data-cxf="${r.id}"]`)); return; }
+  const cwd = e.target.closest("button[data-cwd]");
+  if (cwd) {
+    if (!cwd.dataset.confirm) { cwd.dataset.confirm = "1"; cwd.textContent = "確定撤回？"; return; }
+    cwd.disabled = true;
+    try { await withdrawCancel(myCancels[cwd.dataset.cwd]); showMsg($("reqMsg"), "已撤回銷假申請，原本的假不變", "ok"); await loadRequests(); }
+    catch (err) { showMsg($("reqMsg"), errMsg(err), "err"); cwd.disabled = false; }
+    return;
+  }
   const btn = e.target.closest("button[data-cancel]");
   if (!btn) return;
   if (!btn.dataset.confirm) { btn.dataset.confirm = "1"; btn.textContent = "確定取消？"; return; }
@@ -941,6 +1042,8 @@ let finalReqs = [];  // 等最終核定的請假／加班（主官／副主官�
 let finalCors = [];  // 等最終核定的補打卡
 let doneReqs = [];   // 我最終核定過的請假／加班
 let doneCors = [];   // 我最終核定過的補打卡
+let teamCans = [];   // 我是直屬主管的銷假
+let finalCans = [];  // 等最終核定的銷假
 let isSup = false;     // 被設定為某位員工的直屬主管（從 settings/directory 判斷）
 let reviewUnsubs = [];
 let reviewItems = [];
@@ -956,7 +1059,9 @@ function watchReview() {
     () => { set([]); loadReview(); }));
   sub(query(collection(db, "requests"), where("supervisorEmpId", "==", me.empId)), v => { teamReqs = v; });
   sub(query(collection(db, "corrections"), where("supervisorEmpId", "==", me.empId)), v => { teamCors = v; });
+  sub(query(collection(db, "leaveCancels"), where("supervisorEmpId", "==", me.empId)), v => { teamCans = v; });
   if (myTop()) {
+    sub(query(collection(db, "leaveCancels"), where("status", "==", "pending_admin")), v => { finalCans = v; });
     sub(query(collection(db, "requests"), where("status", "==", "pending_admin")), v => { finalReqs = v; });
     sub(query(collection(db, "corrections"), where("status", "in", ["pending_admin", "pending"])), v => { finalCors = v; });
     sub(query(collection(db, "requests"), where("finalBy", "==", me.empId)), v => { doneReqs = v; });
@@ -966,22 +1071,25 @@ function watchReview() {
 function stopReviewWatch() {
   reviewUnsubs.splice(0).forEach(u => u());
   if (llUnsub) { llUnsub(); llUnsub = null; } llDocs = [];
-  teamReqs = []; teamCors = []; finalReqs = []; finalCors = []; doneReqs = []; doneCors = []; isSup = false;
+  teamReqs = []; teamCors = []; finalReqs = []; finalCors = []; doneReqs = []; doneCors = []; teamCans = []; finalCans = []; isSup = false;
 }
 
 const corKey = c => `${c.date} ${c.time}`;
-function itemKey(it) { return it.k === "req" ? reqSortKey(it.r) : corKey(it.r); }
+function itemKey(it) { return it.k === "req" ? reqSortKey(it.r) : it.k === "can" ? it.r.origStartDate : corKey(it.r); }
 function itemTitle(it, withId = true) {
   const r = it.r, who = withId ? `${esc(r.name)}（${esc(r.empId)}）` : esc(r.name);
   return it.k === "req"
     ? `${who}・${esc(reqTitle(r))}・${r.hours} 小時`
+    : it.k === "can" ? `${who}・銷假・${esc(LEAVE_LABEL[r.leaveType] || r.leaveType)} ${r.origHours} 小時`
     : `${who}・補打卡・${TYPE_LABEL[r.type] || ""}`;
 }
-function itemWhen(it) { return it.k === "req" ? esc(reqWhen(it.r)) : `${esc(it.r.date)} ${esc(it.r.time)}`; }
+function itemWhen(it) { return it.k === "req" ? esc(reqWhen(it.r)) : it.k === "can" ? `原本：${esc(cancelOrigWhen(it.r))}<br><b>${esc(cancelText(it.r))}</b>` : `${esc(it.r.date)} ${esc(it.r.time)}`; }
 function itemHint(it) {
   const r = it.r;
   if (it.step === "sup") {
     if (it.k === "cor") return "你核准後就生效";
+    if (it.k === "can") return afterSupervisor(approval, me.empId, r.origHours) === "approved"
+      ? "你核准後就生效，時數自動退回" : `原本的假超過 1 天，你核准後會再送 ${esc(stageText(approval, { ...r, status: "pending_admin" }, nameOf).replace(/^等待/, ""))}`;
     return afterSupervisor(approval, me.empId, r.hours) === "approved"
       ? "1 天以內，你核准後就生效"
       : `超過 1 天，你核准後會再送 ${esc(stageText(approval, { ...r, status: "pending_admin" }, nameOf).replace(/^等待/, ""))}`;
@@ -995,7 +1103,9 @@ function loadReview() {
   const items = [];
   teamReqs.filter(r => r.status === "pending_supervisor").forEach(r => items.push({ k: "req", step: "sup", r }));
   teamCors.filter(r => r.status === "pending_supervisor").forEach(r => items.push({ k: "cor", step: "sup", r }));
+  teamCans.filter(r => r.status === "pending_supervisor").forEach(r => items.push({ k: "can", step: "sup", r }));
   if (myTop()) {
+    finalCans.filter(r => canFinal(approval, me.empId, r)).forEach(r => items.push({ k: "can", step: "final", r }));
     finalReqs.filter(r => canFinal(approval, me.empId, r)).forEach(r => items.push({ k: "req", step: "final", r }));
     finalCors.filter(r => canFinal(approval, me.empId, r)).forEach(r => items.push({ k: "cor", step: "final", r }));
   }
@@ -1006,10 +1116,10 @@ function loadReview() {
   const addHist = (list, k) => list.filter(r => !PENDING.includes(r.status) || r.supBy === me.empId).forEach(r => {
     if (seen.has(k + r.id)) return; seen.add(k + r.id); hist.push({ k, r });
   });
-  addHist(teamReqs, "req"); addHist(doneReqs, "req"); addHist(teamCors, "cor"); addHist(doneCors, "cor");
+  addHist(teamReqs, "req"); addHist(doneReqs, "req"); addHist(teamCors, "cor"); addHist(doneCors, "cor"); addHist(teamCans, "can");
   hist.sort((a, b) => itemKey(b).localeCompare(itemKey(a)));
 
-  const show = isSup || !!myTop() || teamReqs.length > 0 || teamCors.length > 0;
+  const show = isSup || !!myTop() || teamReqs.length > 0 || teamCors.length > 0 || teamCans.length > 0;
   $("tabReview").classList.toggle("hidden", !show);
   if ((isSup || myTop()) && !llUnsub) watchLeaveList();
   const n = items.length;
@@ -1026,7 +1136,7 @@ function loadReview() {
     return `<div class="req">
       <div class="top"><span class="title">${itemTitle(it)}</span>${statusTag(r)}</div>
       <div class="meta">${itemWhen(it)}</div>
-      <div class="meta">${it.k === "req" ? "事由" : "原因"}：${esc(r.reason)}</div>${it.k === "req" ? agentLine(r) : ""}
+      <div class="meta">${it.k === "req" ? "事由" : it.k === "can" ? "銷假原因" : "原因"}：${esc(r.reason)}</div>${it.k === "req" ? agentLine(r) : ""}
       ${timelineHtml(r, nameOf)}
       ${r.supNote ? `<div class="meta">主管意見：${esc(r.supNote)}</div>` : ""}
       <div class="meta hint">👉 ${itemHint(it)}</div>
@@ -1098,6 +1208,17 @@ $("revList").onclick = async e => {
   const r = it.r, ok = btn.dataset.act === "approve";
   const note = (document.querySelector(`#revList input[data-note="${it.k}:${r.id}"]`)?.value || "").trim();
   btn.disabled = true;
+  if (it.k === "can") {
+    try {
+      const status = await reviewCancel(r, { ok, step: it.step, me, role: myTop(), note, approval });
+      notify("cancel", r.id);
+      showMsg($("revMsg"), !ok ? `已駁回 ${r.name} 的銷假，原本的假不變`
+        : status === "approved" ? `已核准 ${r.name} 的銷假，假單已更新、時數已退回`
+        : `已核准 ${r.name} 的銷假，因為原本的假超過 1 天，已送${stageText(approval, { ...r, status }, nameOf).replace(/^等待/, "")}`, "ok");
+      loadReview();
+    } catch (err) { showMsg($("revMsg"), errMsg(err), "err"); btn.disabled = false; }
+    return;
+  }
   try {
     let status, upd;
     if (it.step === "sup") {

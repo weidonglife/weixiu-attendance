@@ -115,6 +115,55 @@ service cloud.firestore {
         && d.status == r.status;
     }
 
+    // ===== 銷假（leaveCancels/{假單編號}）=====
+    function cancelAt(rid) { return /databases/$(database)/documents/leaveCancels/$(rid); }
+    function reqAt(rid) { return /databases/$(database)/documents/requests/$(rid); }
+    // 員工送出銷假：只能銷自己已核准、結束不超過 7 天的假；內容必須和假單一致
+    function cancelNewOk(rid, d) {
+      let r = get(reqAt(rid)).data;
+      return d.keys().hasOnly(['uid', 'empId', 'name', 'company', 'rid', 'mode', 'leaveType',
+             'origHours', 'origStartDate', 'origEndDate', 'origStartHour', 'origEndHour',
+             'newHours', 'newStartDate', 'newEndDate', 'newStartHour', 'newEndHour',
+             'reason', 'supervisorEmpId', 'status', 'createdAt'])
+        && d.uid == request.auth.uid && d.empId == me().empId && d.name == me().name && d.company == me().company
+        && d.rid == rid && r.empId == me().empId && r.kind == 'leave' && r.status == 'approved'
+        && int(r.endDate.replace('-', '')) >= ymdIn(-7)
+        && d.leaveType == r.leaveType && d.origHours == r.hours
+        && d.origStartDate == r.startDate && d.origEndDate == r.endDate
+        && d.origStartHour == r.startHour && d.origEndHour == r.endHour
+        && d.reason is string && d.reason.size() > 0 && d.reason.size() <= 300
+        && routeOk(d) && d.createdAt == request.time
+        && ((d.mode == 'full' && d.newHours == 0
+             && d.newStartDate == null && d.newEndDate == null && d.newStartHour == null && d.newEndHour == null)
+            || (d.mode == 'partial' && d.newHours is number && d.newHours > 0 && d.newHours < r.hours
+             && d.newStartDate is string && d.newEndDate is string
+             && d.newStartDate >= r.startDate && d.newEndDate <= r.endDate && d.newStartDate <= d.newEndDate
+             && d.newStartHour is int && d.newEndHour is int && d.newStartHour >= 8 && d.newEndHour <= 17));
+    }
+    // 這次寫入是否由我把銷假從審核中改成核准（同一批寫入）
+    function cancelAppliedByMe(rid) {
+      return exists(cancelAt(rid))
+        && get(cancelAt(rid)).data.status in ['pending_supervisor', 'pending_admin']
+        && getAfter(cancelAt(rid)).data.status == 'approved'
+        && (getAfter(cancelAt(rid)).data.get('supBy', null) == me().empId
+            || getAfter(cancelAt(rid)).data.get('finalBy', null) == me().empId);
+    }
+    // 銷假核准後，假單只能改成銷假單上寫的內容
+    function cancelApplyOk(c) {
+      let n = request.resource.data;
+      let o = resource.data;
+      return o.status == 'approved' && o.kind == 'leave'
+        && o.hours == c.origHours && o.startDate == c.origStartDate && o.endDate == c.origEndDate
+        && o.startHour == c.origStartHour && o.endHour == c.origEndHour
+        && n.get('cancelLog', []) is list && n.get('cancelLog', []).size() <= 20
+        && ((c.mode == 'full' && n.status == 'cancelled'
+             && n.diff(o).affectedKeys().hasOnly(['status', 'cancelledAt', 'cancelLog']))
+            || (c.mode == 'partial' && n.status == 'approved' && n.hours == c.newHours
+             && n.startDate == c.newStartDate && n.endDate == c.newEndDate
+             && n.startHour == c.newStartHour && n.endHour == c.newEndHour
+             && n.diff(o).affectedKeys().hasOnly(['hours', 'startDate', 'endDate', 'startHour', 'endHour', 'ym', 'cancelLog'])));
+    }
+
     function bootstrapPending() {
       return !exists(/databases/$(database)/documents/settings/bootstrap)
         && existsAfter(/databases/$(database)/documents/settings/bootstrap);
@@ -272,8 +321,31 @@ service cloud.firestore {
         // 直屬主管審核
         || (isActive() && supReviewOk(resource.data.hours))
         // 主官／副主官最終核定
-        || finalReviewOk();
+        || finalReviewOk()
+        // 銷假核准：同一批把假單改成銷假後的內容
+        || (isActive() && cancelAppliedByMe(id) && cancelApplyOk(getAfter(cancelAt(id)).data));
 
+      allow delete: if false;
+    }
+
+    // ===== 銷假申請（文件編號＝假單編號）=====
+    // 流程和請假一樣：直屬主管 →（原假超過 8 小時）主官／副主官；核准時同一批改假單
+    match /leaveCancels/{rid} {
+      allow get, list: if isAdmin() || isTop()
+        || (isActive() && (resource.data.empId == me().empId || resource.data.supervisorEmpId == me().empId));
+      allow create: if isActive() && cancelNewOk(rid, request.resource.data);
+      allow update: if isAdmin()
+        // 之前的銷假已結束（核准、駁回、撤回），可以再申請一次
+        || (isActive() && resource.data.empId == me().empId
+            && resource.data.status in ['approved', 'rejected', 'cancelled']
+            && cancelNewOk(rid, request.resource.data))
+        // 員工撤回審核中的銷假
+        || (isActive() && resource.data.empId == me().empId
+            && resource.data.status in ['pending_supervisor', 'pending_admin']
+            && request.resource.data.status == 'cancelled'
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'cancelledAt']))
+        || (isActive() && supReviewOk(resource.data.origHours))
+        || finalReviewOk();
       allow delete: if false;
     }
 
@@ -338,8 +410,12 @@ service cloud.firestore {
     match /leaveBoard/{id} {
       allow get, list: if isActive();
       allow write: if isAdmin();
+      // 全部銷假核准時，同一批把看板上的請假拿掉
+      allow delete: if isActive() && cancelAppliedByMe(id)
+        && getAfter(/databases/$(database)/documents/requests/$(id)).data.status == 'cancelled';
       // 主管核准請假時，同一批寫入看板（內容必須和假單一致）
-      allow create, update: if isActive() && leaveApprovedByMe(id)
+      allow create, update: if isActive() && (leaveApprovedByMe(id) || cancelAppliedByMe(id))
+        && getAfter(/databases/$(database)/documents/requests/$(id)).data.status == 'approved'
         && request.resource.data.keys().hasOnly(['empId', 'name', 'company', 'startDate', 'endDate', 'startHour', 'endHour'])
         && request.resource.data.empId == getAfter(/databases/$(database)/documents/requests/$(id)).data.empId
         && request.resource.data.name == getAfter(/databases/$(database)/documents/requests/$(id)).data.name

@@ -7,7 +7,7 @@ import {
   db, esc, todayStr, addDays, weekdayOf, toHolidayMap, isOffDay, offDayLabel, isMakeupDay, closureOf,
   leaveDaySegments, LEAVE_LABEL, COMPANY_LIST
   , EVENT_CATS
-} from "./common.js?v=27";
+} from "./common.js?v=28";
 import { lunarOf } from "./lunar.js?v=1";
 import {
   collection, query, where, onSnapshot, doc, getDoc, addDoc, updateDoc, deleteDoc, serverTimestamp
