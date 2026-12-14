@@ -2,7 +2,7 @@
 import {
   auth, db, loginWithEmpId, logout, getDeviceId, getPosition, distanceM,
   fmtTime, fmtTimeSec, fmtDateLong, fmtYmd, ymOf, ymdOf, daysInYm, ymdToInput,
-  summarizeDay, tagsHtml, MODE_LABEL, TYPE_LABEL, esc, errMsg, showMsg, hideMsg,
+  summarizeDay, workMinutes, tagsHtml, MODE_LABEL, TYPE_LABEL, esc, errMsg, showMsg, hideMsg,
   checkNewPassword, WORK,
   todayStr, ymOfStr, toHolidayMap, isOffDay, offDayLabel, buildLeaveMap, calcLeaveHours, calcOtHours,
   computeBalances, compLots, fmtHours, LEAVE_TYPES, leaveLegalWarn, STATUS_INFO, ACTIVE_STATUS, OT_MONTH_LIMIT,
@@ -14,7 +14,7 @@ import {
 } from "./common.js?v=28";
 import { submitCancel, withdrawCancel, reviewCancel } from "./cancel.js?v=1";
 import { onAuthStateChanged, updatePassword, EmailAuthProvider, reauthenticateWithCredential } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
-import { adoptUserLang, setLangSaver } from "./i18n.js?v=11";
+import { adoptUserLang, setLangSaver } from "./i18n.js?v=12";
 import { startBoard } from "./board.js?v=31";
 import { startCalendar } from "./calendar.js?v=19";
 import { resetPassword, resetDevice, plainEmp } from "./acct.js?v=2";
@@ -553,9 +553,11 @@ async function loadToday() {
 
 async function loadMonth() {
   const body = $("monthBody");
-  body.innerHTML = `<tr><td colspan="4" class="muted">載入中…</td></tr>`;
+  body.innerHTML = `<tr><td colspan="5" class="muted">載入中…</td></tr>`;
+  $("monthHours").textContent = "";
   try {
     const ym = Number($("monthPick").value.replace("-", ""));
+    let totH = 0, totD = 0;
     const list = await fetchPunches(ym);
     const byDay = {};
     list.forEach(p => (byDay[p.ymd] = byDay[p.ymd] || []).push(p));
@@ -576,13 +578,13 @@ async function loadMonth() {
         if (isPart(me) && !wins.some(w => !w.off)) continue; // 兼職沒來上班的日子不列
         const s = summarizeDay([], wins, isPart(me));
         if (s.closedAll) {
-          rows.push(`<tr><td>${fmtYmd(ymd)}</td><td>—</td><td>—</td><td>${tagsHtml(s.tags)}</td></tr>`);
+          rows.push(`<tr><td>${fmtYmd(ymd)}</td><td>—</td><td>—</td><td>${tagsHtml(s.tags)}</td><td class="c-h">—</td></tr>`);
         } else if (s.fullLeave || (isPart(me) && s.leaveHours > 0)) {
           if (isPart(me)) s.tags = [["field", `請假 ${s.leaveHours}h`]];
-          rows.push(`<tr><td>${fmtYmd(ymd)}</td><td>—</td><td>—</td><td>${tagsHtml(s.tags)}</td></tr>`);
+          rows.push(`<tr><td>${fmtYmd(ymd)}</td><td>—</td><td>—</td><td>${tagsHtml(s.tags)}</td><td class="c-h">—</td></tr>`);
         } else if (!isToday) {
           const tags = [["warn", "未打卡"]].concat(s.leaveHours ? [["field", `請假 ${s.leaveHours}h`]] : []).concat(s.tags.filter(t => t[0] === "gray"));
-          rows.push(`<tr><td>${fmtYmd(ymd)}</td><td>—</td><td>—</td><td>${tagsHtml(tags)}</td></tr>`);
+          rows.push(`<tr><td>${fmtYmd(ymd)}</td><td>—</td><td>—</td><td>${tagsHtml(tags)}</td><td class="c-h">—</td></tr>`);
         }
         continue;
       }
@@ -590,13 +592,18 @@ async function loadMonth() {
       let tags = isToday ? s.tags.filter(t => t[1] !== "未打下班卡" && t[1] !== "早退") : s.tags;
       const off = offDayLabel(ds, holidays);
       if (off) tags = [["gray", off]].concat(tags.filter(t => t[1] !== "未打上班卡" && t[1] !== "未打下班卡" && t[1] !== "遲到" && t[1] !== "早退"));
+      // 當天工時：上班到下班，扣 12:00–13:00 午休（和月報表同一個算法）
+      const h = s.firstIn && s.lastOut ? Math.round(workMinutes(s.firstIn.ts, s.lastOut.ts) / 60 * 100) / 100 : 0;
+      if (h) { totH += h; totD++; }
       rows.push(`<tr><td>${fmtYmd(ymd)}</td>
         <td>${s.firstIn ? fmtTime(s.firstIn.ts) : "—"}</td>
         <td>${s.lastOut ? fmtTime(s.lastOut.ts) : "—"}</td>
-        <td>${tagsHtml(tags.length ? tags : [["ok", "正常"]])}</td></tr>`);
+        <td>${tagsHtml(tags.length ? tags : [["ok", "正常"]])}</td>
+        <td class="c-h">${h ? `<b>${h}</b> h` : "—"}</td></tr>`);
     }
-    body.innerHTML = rows.reverse().join("") || `<tr><td colspan="4" class="muted">本月尚無紀錄</td></tr>`;
-  } catch (e) { body.innerHTML = `<tr><td colspan="4">${esc(errMsg(e))}</td></tr>`; }
+    body.innerHTML = rows.reverse().join("") || `<tr><td colspan="5" class="muted">本月尚無紀錄</td></tr>`;
+    if (totD) $("monthHours").textContent = `本月工時合計 ${Math.round(totH * 100) / 100} 小時（${totD} 天）`;
+  } catch (e) { body.innerHTML = `<tr><td colspan="5">${esc(errMsg(e))}</td></tr>`; }
 }
 
 // ===== 補打卡申請 =====

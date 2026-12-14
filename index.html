@@ -12,7 +12,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700&family=Space+Grotesk:wght@700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=60">
+<link rel="stylesheet" href="style.css?v=62">
 <link rel="stylesheet" href="board.css?v=20">
 </head>
 <body>
@@ -152,10 +152,11 @@
       </div>
       <div class="table-scroll" style="margin-top:10px">
         <table>
-          <thead><tr><th>日期</th><th>上班</th><th>下班</th><th>狀態</th></tr></thead>
+          <thead><tr><th>日期</th><th>上班</th><th>下班</th><th>狀態</th><th class="c-h">工時</th></tr></thead>
           <tbody id="monthBody"></tbody>
         </table>
       </div>
+      <p id="monthHours" class="month-hours"></p>
     </div>
 
     <div class="card">
@@ -291,6 +292,6 @@
   <footer class="note">唯修科技 · 傳創機電 · 唯校中心</footer>
 </div>
 
-<script type="module" src="app.js?v=55"></script>
+<script type="module" src="app.js?v=56"></script>
 </body>
 </html>

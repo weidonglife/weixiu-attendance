@@ -231,6 +231,76 @@ async function loadDay() {
   } catch (e) { body.innerHTML = `<tr><td colspan="6">${esc(errMsg(e))}</td></tr>`; }
 }
 
+// ===== 個人總工時（跨月加總，每月用 computeMonthReport 算）=====
+let hrData = null;
+const ymAdd = (ym, n) => { const t = Math.floor(ym / 100) * 12 + (ym % 100 - 1) + n; return Math.floor(t / 12) * 100 + t % 12 + 1; };
+const ymStr = ym => `${Math.floor(ym / 100)}-${String(ym % 100).padStart(2, "0")}`;
+const ymLabel = ym => `${ym % 100} 月`;
+function setHrRange(kind) {
+  const now = Number(todayStr().slice(0, 7).replace("-", ""));
+  const from = kind === "year" ? Math.floor(now / 100) * 100 + 1 : ymAdd(now, -(Number(kind) - 1));
+  $("hrFrom").value = ymStr(from); $("hrTo").value = ymStr(now);
+  document.querySelectorAll("[data-hr]").forEach(b => b.classList.toggle("on", b.dataset.hr === kind));
+  loadHours();
+}
+document.querySelectorAll("[data-hr]").forEach(b => b.onclick = () => setHrRange(b.dataset.hr));
+{ const now = Number(todayStr().slice(0, 7).replace("-", "")); $("hrFrom").value = ymStr(Math.floor(now / 100) * 100 + 1); $("hrTo").value = ymStr(now); }
+$("hrGo").onclick = () => { document.querySelectorAll("[data-hr]").forEach(b => b.classList.remove("on")); loadHours(); };
+async function loadHours() {
+  const body = $("hrBody"); hideMsg($("hrMsg"));
+  let from = Number(($("hrFrom").value || "").replace("-", "")), to = Number(($("hrTo").value || "").replace("-", ""));
+  if (!from || !to) return showMsg($("hrMsg"), "請選開始和結束月份", "err");
+  if (to < from) return showMsg($("hrMsg"), "結束月份不能早於開始月份", "err");
+  const live = officeCfg.goLive ? Number(officeCfg.goLive.slice(0, 7).replace("-", "")) : 0;
+  if (live && from < live) { from = live; $("hrFrom").value = ymStr(from); }
+  const months = []; for (let m = from; m <= to && months.length < 24; m = ymAdd(m, 1)) months.push(m);
+  body.innerHTML = `<tr><td colspan="5" class="muted">計算中…（${months.length} 個月）</td></tr>`; $("hrSum").innerHTML = "";
+  try {
+    const today = todayStr();
+    const per = new Map();
+    for (const ym of months) {
+      const [pSnap, rSnap] = await Promise.all([
+        getDocs(query(collection(db, "punches"), where("ym", "==", ym))),
+        getDocs(query(collection(db, "requests"), where("ym", "==", ym)))
+      ]);
+      const punches = pSnap.docs.map(d => ({ ...d.data(), ts: d.data().ts.toDate() }));
+      const monthReqs = rSnap.docs.map(d => ({ id: d.id, ...d.data() }));
+      const R = computeMonthReport({ ym, staff, punches, leaves: approvedLeaves, monthReqs, holidays, today, goLive: officeCfg.goLive || null });
+      R.summary.forEach(s => {
+        if (!per.has(s.empId)) per.set(s.empId, { empId: s.empId, name: s.name, company: s.company, part: s.part, days: 0, hours: 0, months: [] });
+        const p = per.get(s.empId);
+        p.days += s.attended || 0; p.hours += Number(s.workHours) || 0;
+        p.months.push([ym, Number(s.workHours) || 0]);
+      });
+    }
+    const rows = [...per.values()].filter(p => p.days > 0 || staff.some(s => s.empId === p.empId))
+      .map(p => ({ ...p, hours: Math.round(p.hours * 100) / 100 }))
+      .sort((a, b) => b.hours - a.hours || a.empId.localeCompare(b.empId));
+    hrData = { from, to, months, rows };
+    const total = rows.reduce((n, r) => n + r.hours, 0);
+    $("hrSum").innerHTML = `<span class="ct-pill ok"><b>${ymStr(from)}</b> ～ <b>${ymStr(to)}</b></span><span class="ct-pill"><b>${rows.length}</b> 人</span><span class="ct-pill">全員合計 <b>${Math.round(total * 10) / 10}</b> 小時</span>`;
+    body.innerHTML = rows.map(r => `<tr>
+      <td><span class="empno">${esc(r.empId)}</span> <b translate="no">${esc(r.name)}</b>${r.part ? ' <span class="tag gray">兼職</span>' : ""}<div class="muted small">${esc(r.company || "")}</div></td>
+      <td>${r.days ? `${r.days} 天` : num(0)}</td>
+      <td>${r.hours ? `<b class="hr-big">${r.hours}</b> h` : num(0)}</td>
+      <td>${r.days ? `${Math.round(r.hours / r.days * 100) / 100} h` : '<span class="muted">—</span>'}</td>
+      <td class="hr-mcol"><div class="hr-months">${r.months.map(([m, h]) => `<span class="tr-pl">${ymLabel(m)} <b>${Math.round(h * 10) / 10}</b></span>`).join("")}</div></td>
+    </tr>`).join("") || `<tr><td colspan="5" class="muted">這段期間沒有資料</td></tr>`;
+  } catch (e) { body.innerHTML = ""; showMsg($("hrMsg"), errMsg(e), "err"); }
+}
+$("hrXlsx").onclick = async () => {
+  if (!hrData) return showMsg($("hrMsg"), "請先計算", "err");
+  try {
+    await loadXlsx();
+    const { from, to, months, rows } = hrData, wb = XLSX.utils.book_new();
+    addSheet(wb, "個人總工時", ["員工編號 Emp ID", "姓名 Name", "公司 Company", "身分 Type", "出勤天數 Days", "總工時 Total Hours", "平均每天 Avg/Day",
+      ...months.map(m => `${ymStr(m)} 工時 Hours`)],
+      rows.map(r => [r.empId, r.name, r.company || "", r.part ? "兼職" : "正職", r.days, r.hours, r.days ? Math.round(r.hours / r.days * 100) / 100 : 0,
+        ...months.map(m => { const x = r.months.find(v => v[0] === m); return x ? Math.round(x[1] * 100) / 100 : 0; })]));
+    XLSX.writeFile(wb, `個人總工時_${ymStr(from)}_${ymStr(to)}.xlsx`);
+  } catch (err) { showMsg($("hrMsg"), errMsg(err), "err"); }
+};
+
 // ===== 月報表 =====
 let lastReport = null;
 $("rptMonth").onchange = () => loadReport();

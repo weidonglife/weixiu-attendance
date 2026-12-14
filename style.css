@@ -524,3 +524,16 @@ button.ct-void[data-sure="1"] { background: var(--red); color: #fff; border-colo
 .cx-calc.err { color: var(--red); }
 .cx-box .acts { margin-top: 2px; }
 .rq-type.cx { background: #efe7fb; color: #6b3fb5; }
+
+/* ===== 管理後台：個人總工時 ===== */
+.hr-tbl td { vertical-align: middle; }
+.hr-big { font-size: 17px; color: var(--primary); }
+.hr-months { display: flex; flex-wrap: wrap; gap: 4px; }
+.hr-months .tr-pl { white-space: nowrap; }
+@media (max-width: 600px) { .hr-tbl .hr-mcol { display: none; } }
+
+/* ===== 員工端：出勤紀錄的每日工時 ===== */
+#monthBody .c-h, th.c-h { text-align: right; white-space: nowrap; }
+#monthBody .c-h b { color: var(--primary); }
+.month-hours { margin: 10px 0 0; text-align: right; font-size: 14px; color: var(--muted); }
+.month-hours:empty { display: none; }
