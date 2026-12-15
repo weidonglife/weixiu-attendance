@@ -48,7 +48,7 @@ onAuthStateChanged(auth, async user => {
     $("recMonth").value = $("rptMonth").value = todayStr().slice(0, 7);
     $("bkYear").value = todayStr().slice(0, 4);
     await loadApproval();
-    await Promise.all([loadStaff(), loadHolidays(), loadApprovedLeaves(), loadOffice()]);
+    await Promise.all([loadStaff(), loadHolidays(), loadApprovedLeaves(), loadOffice(), loadNotifyTimes()]);
     loadDay();
     loadReport();
     loadRecords();
@@ -1481,6 +1481,36 @@ $("btnSaveHol").onclick = async () => {
 };
 
 // ===== 公司位置 =====
+// ===== LINE 自動通知時間（settings/notifyTimes；LINE 通知服務每 5 分鐘檢查一次）=====
+const NT_DEFAULT = { digest: "17:00", event: "17:55" };
+async function loadNotifyTimes() {
+  try {
+    const snap = await getDoc(doc(db, "settings", "notifyTimes"));
+    const c = { ...NT_DEFAULT, ...(snap.exists() ? snap.data() : {}) };
+    for (const [k, id] of [["digest", "Digest"], ["event", "Event"]]) {
+      const on = /^\d\d:\d\d$/.test(c[k]);
+      $("nt" + id + "On").checked = on;
+      $("nt" + id).value = on ? c[k] : NT_DEFAULT[k];
+      $("nt" + id).disabled = !on;
+    }
+  } catch (e) { showMsg($("ntMsg"), errMsg(e), "err"); }
+}
+for (const id of ["Digest", "Event"]) $("nt" + id + "On").onchange = () => { $("nt" + id).disabled = !$("nt" + id + "On").checked; };
+$("btnSaveNt").onclick = async () => {
+  const val = id => $("nt" + id + "On").checked ? $("nt" + id).value : "off";
+  const digest = val("Digest"), event = val("Event");
+  for (const v of [digest, event]) {
+    if (v === "off") continue;
+    if (!/^\d\d:\d\d$/.test(v)) return showMsg($("ntMsg"), "請選擇時間", "err");
+    if (v < "06:00" || v > "22:00") return showMsg($("ntMsg"), "通知時間請設定在 06:00～22:00 之間", "err");
+  }
+  try {
+    await setDoc(doc(db, "settings", "notifyTimes"), { digest, event, updatedBy: me.empId, updatedAt: serverTimestamp() });
+    const t = v => v === "off" ? "關閉" : v;
+    showMsg($("ntMsg"), `已儲存：明日出勤預告 ${t(digest)}、明日公司活動 ${t(event)}`, "ok");
+  } catch (e) { showMsg($("ntMsg"), errMsg(e), "err"); }
+};
+
 async function loadOffice() {
   const snap = await getDoc(doc(db, "settings", "office"));
   const o = snap.exists() ? snap.data() : {};

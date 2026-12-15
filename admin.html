@@ -11,7 +11,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700&family=Space+Grotesk:wght@700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=62">
+<link rel="stylesheet" href="style.css?v=63">
 </head>
 <body>
 <header class="top">
@@ -54,7 +54,7 @@
       <button data-tab="tReq">請假／加班審核 <span id="reqCount"></span></button>
       <button data-tab="tRec">請假／加班紀錄</button>
       <button data-tab="tSettle">特休／補休結算</button>
-      <button data-tab="tOffice">公司位置</button>
+      <button data-tab="tOffice">公司設定</button>
       <button data-tab="tHol">國定假日／公司休假</button>
       <a class="tablink" href="board.html" target="_blank" rel="noopener">開啟今日出勤看板（新視窗）</a>
       <button class="secondary btnLogout" style="margin-left:auto">登出</button>
@@ -422,10 +422,23 @@
       </div>
       <div id="oMsg" class="msg hidden"></div>
       <p class="muted" id="oMap"></p>
+
+      <h2 class="nt-h">LINE 自動通知時間</h2>
+      <p class="muted">到了設定的時間，系統會在 5 分鐘內送出。用手機改好按「儲存」就生效，下一次就照新時間發。</p>
+      <div class="nt-row">
+        <label class="chk"><input type="checkbox" id="ntDigestOn"> <b>明日出勤預告</b><span class="muted small">　私訊給管理員：明天誰請假、兼職誰要上班</span></label>
+        <input type="time" id="ntDigest" step="300">
+      </div>
+      <div class="nt-row">
+        <label class="chk"><input type="checkbox" id="ntEventOn"> <b>明日公司活動</b><span class="muted small">　推到公司群組：明天的行程卡片</span></label>
+        <input type="time" id="ntEvent" step="300">
+      </div>
+      <div class="row" style="margin-top:12px"><button id="btnSaveNt">儲存通知時間</button></div>
+      <div id="ntMsg" class="msg hidden"></div>
     </section>
   </div>
 </div>
 
-<script type="module" src="admin.js?v=59"></script>
+<script type="module" src="admin.js?v=60"></script>
 </body>
 </html>

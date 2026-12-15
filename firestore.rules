@@ -518,6 +518,10 @@ service cloud.firestore {
       allow get: if isActive();
       allow write: if isAdmin();
     }
+    // LINE 自動通知時間（只有管理員看、改；LINE 通知服務用擁有者身分讀）
+    match /settings/notifyTimes {
+      allow get, write: if isAdmin();
+    }
     match /settings/bootstrap {
       allow get: if true;
       allow create: if signedIn()
