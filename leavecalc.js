@@ -16,7 +16,7 @@ export function addMonths(s, n) {
   return fmtD(ny, nm, Math.min(d, dim));
 }
 export function isPart(u) { return !!u && u.empType === "part"; }
-export const ACTIVE_STATUS = ["pending_supervisor", "pending_admin", "approved"];
+export const ACTIVE_STATUS = ["pending_agent", "agent_declined", "pending_supervisor", "pending_admin", "approved"];
 export const HOURS_PER_DAY = 8;
 // 特休：依勞基法第 38 條，以到職日（週年制）計算目前這一年度的天數與期間
 export function annualEntitlement(hireDate, onDate) {

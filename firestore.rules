@@ -58,12 +58,51 @@ service cloud.firestore {
       return d.supervisorEmpId == routedSup()
         && d.status == (d.supervisorEmpId == null ? 'pending_admin' : 'pending_supervisor');
     }
+    // ===== 請假代理人 =====
+    // 病假、住院病假、生理假、喪假、公傷病假不用代理人先同意（代理人只收到通知）；其他假別要先給代理人同意
+    function agentFree(t) { return t in ['sick', 'hospital', 'menstrual', 'funeral', 'injury']; }
+    function agentStep(d) { return d.kind == 'leave' && !agentFree(d.get('leaveType', '')); }
+    function afterAgent(d) { return d.supervisorEmpId == null ? 'pending_admin' : 'pending_supervisor'; }
+    function agentOk(d) { return d.get('agent', '') is string && d.get('agent', '') != '' && d.agent != d.empId && d.agent.size() <= 20; }
+    function reqRouteOk(d) {
+      return d.supervisorEmpId == routedSup()
+        && (agentStep(d) ? (d.status == 'pending_agent' && agentOk(d)) : d.status == afterAgent(d));
+    }
+    // 代理人同意或無法代理
+    function agentReviewOk() {
+      return resource.data.status == 'pending_agent'
+        && resource.data.agent == me().empId
+        && request.resource.data.agentBy == me().empId
+        && request.resource.data.agentAt == request.time
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'agentBy', 'agentAt', 'agentNote'])
+        && (request.resource.data.status == afterAgent(resource.data)
+            || (request.resource.data.status == 'agent_declined'
+                && request.resource.data.agentNote is string && request.resource.data.agentNote.size() > 0));
+    }
+    // 代理人無法代理 → 員工換一位代理人重新送出（舊的紀錄加一筆到 agentLog）
+    function agentResendOk() {
+      return resource.data.status == 'agent_declined'
+        && resource.data.empId == me().empId
+        && request.resource.data.status == 'pending_agent'
+        && agentOk(request.resource.data)
+        && request.resource.data.get('agentName', '') is string && request.resource.data.get('agentName', '').size() <= 50
+        && request.resource.data.agentAskAt == request.time
+        && request.resource.data.agentBy == null && request.resource.data.agentAt == null && request.resource.data.agentNote == null
+        && request.resource.data.get('agentLog', []) is list
+        && request.resource.data.get('agentLog', []).size() == resource.data.get('agentLog', []).size() + 1
+        && request.resource.data.get('agentLog', []).size() <= 10
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'agent', 'agentName', 'agentBy', 'agentAt', 'agentNote', 'agentAskAt', 'agentLog']);
+    }
     // 直屬主管審核：1 天（8 小時）以內或主管本身是主官／副主官 → 直接生效；否則送最終核定
     function supReviewOk(hours) {
-      return resource.data.status == 'pending_supervisor'
-        && resource.data.supervisorEmpId == me().empId
+      return resource.data.supervisorEmpId == me().empId
         && request.resource.data.supBy == me().empId
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'supBy', 'supAt', 'supNote'])
+        && ((resource.data.status == 'pending_supervisor'
+             && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'supBy', 'supAt', 'supNote']))
+            // 代理人還沒回覆：直屬主管可以略過代理人直接審核（會記下 agentSkipBy）
+            || (resource.data.status == 'pending_agent'
+                && request.resource.data.get('agentSkipBy', null) == me().empId
+                && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'supBy', 'supAt', 'supNote', 'agentSkipBy'])))
         && (request.resource.data.status == 'rejected'
             || (request.resource.data.status == 'approved' && (hours <= 8 || isTopEmp(me().empId)))
             || (request.resource.data.status == 'pending_admin' && hours > 8 && !isTopEmp(me().empId)));
@@ -71,13 +110,16 @@ service cloud.firestore {
     // 主官／副主官最終核定（不能核定自己的申請）
     function finalReviewOk() {
       return isTop()
-        && resource.data.status in ['pending_admin', 'pending']
+        && (resource.data.status in ['pending_admin', 'pending']
+            // 沒有直屬主管的單，代理人還沒回覆：主官／副主官可以略過代理人
+            || (resource.data.status == 'pending_agent' && resource.data.supervisorEmpId == null
+                && request.resource.data.get('agentSkipBy', null) == me().empId))
         && resource.data.empId != me().empId
         && request.resource.data.status in ['approved', 'rejected']
         && request.resource.data.finalBy == me().empId
         && ((request.resource.data.finalRole == 'chief' && me().empId == chiefId())
             || (request.resource.data.finalRole == 'deputy' && me().empId == deputyId()))
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'finalBy', 'finalAt', 'finalNote', 'finalRole']);
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'finalBy', 'finalAt', 'finalNote', 'finalRole', 'agentSkipBy']);
     }
     // 這次寫入是否由我把補打卡從審核中改成核准（同一批寫入）
     function corrApprovedByMe(cid) {
@@ -89,7 +131,7 @@ service cloud.firestore {
     function corrOf(cid) { return get(/databases/$(database)/documents/corrections/$(cid)).data; }
     // 這次寫入是否由我把請假從審核中改成核准（同一批寫入）
     function leaveApprovedByMe(rid) {
-      return get(/databases/$(database)/documents/requests/$(rid)).data.status in ['pending_supervisor', 'pending_admin']
+      return get(/databases/$(database)/documents/requests/$(rid)).data.status in ['pending_agent', 'pending_supervisor', 'pending_admin']
         && getAfter(/databases/$(database)/documents/requests/$(rid)).data.status == 'approved'
         && getAfter(/databases/$(database)/documents/requests/$(rid)).data.kind == 'leave'
         && (getAfter(/databases/$(database)/documents/requests/$(rid)).data.get('supBy', null) == me().empId
@@ -291,7 +333,8 @@ service cloud.firestore {
     // 流程：員工送出 → 直屬主管（pending_supervisor）→ 超過 8 小時再給主官／副主官（pending_admin）→ 核准
     match /requests/{id} {
       allow get, list: if isAdmin() || isTop()
-        || (isActive() && (resource.data.empId == me().empId || resource.data.supervisorEmpId == me().empId));
+        || (isActive() && (resource.data.empId == me().empId || resource.data.supervisorEmpId == me().empId
+                           || resource.data.get('agent', null) == me().empId));
 
       allow create: if isActive()
         && request.resource.data.keys().hasOnly(['uid', 'empId', 'name', 'company', 'kind',
@@ -309,15 +352,18 @@ service cloud.firestore {
         && request.resource.data.reason is string && request.resource.data.reason.size() > 0
         && (!('agent' in request.resource.data) || (request.resource.data.agent is string && request.resource.data.agent.size() <= 20))
         && (!('agentName' in request.resource.data) || (request.resource.data.agentName is string && request.resource.data.agentName.size() <= 50))
-        && routeOk(request.resource.data)
+        && reqRouteOk(request.resource.data)
         && request.resource.data.createdAt == request.time;
 
       allow update: if isAdmin()
         // 員工本人取消審核中的申請
         || (isActive() && resource.data.empId == me().empId
-            && resource.data.status in ['pending_supervisor', 'pending_admin']
+            && resource.data.status in ['pending_agent', 'agent_declined', 'pending_supervisor', 'pending_admin']
             && request.resource.data.status == 'cancelled'
             && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'cancelledAt']))
+        // 代理人同意／無法代理；員工換代理人重新送出
+        || (isActive() && agentReviewOk())
+        || (isActive() && agentResendOk())
         // 直屬主管審核
         || (isActive() && supReviewOk(resource.data.hours))
         // 主官／副主官最終核定

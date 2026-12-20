@@ -543,3 +543,15 @@ button.ct-void[data-sure="1"] { background: var(--red); color: #fff; border-colo
 .nt-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 0; border-bottom: 1px dashed var(--line); flex-wrap: wrap; }
 .nt-row label.chk { margin: 0; flex: 1; min-width: 220px; }
 .nt-row input[type=time] { width: 150px; min-width: 150px; font-size: 16px; }
+
+/* ===== 請假代理人 ===== */
+.rq-steps li.no .dot { background: var(--red); color: #fff; }
+.rq-steps li.skip .dot { background: #d6dbe1; color: #fff; }
+.rq-note { background: #fff4e8; color: #8a4a0c; border-radius: 8px; padding: 6px 10px; margin: 0 0 10px; }
+.ag-box { background: #fff4e8; border: 1px solid #f3d3ae; border-radius: 10px; padding: 10px 12px; margin: 8px 0; }
+.ag-box b { color: #c2570c; }
+.ag-row { display: flex; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
+.ag-row select { flex: 1; min-width: 160px; }
+.req.ag-req { border-left: 4px solid var(--primary); padding-left: 12px; }
+.ag-tag { display: inline-block; font-size: 12px; font-weight: 700; color: var(--primary); background: #eaf1fb; border-radius: 999px; padding: 2px 10px; margin-bottom: 6px; }
+.req.ag-wait { border-left: 4px solid #d6dbe1; padding-left: 12px; }

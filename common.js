@@ -6,7 +6,7 @@ import {
 import {
   getFirestore, doc, getDoc
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
-import { parseD, fmtD, addDays, addMonths, isPart, ACTIVE_STATUS, HOURS_PER_DAY, annualEntitlement, annualPeriodInfo } from "./leavecalc.js?v=1";
+import { parseD, fmtD, addDays, addMonths, isPart, ACTIVE_STATUS, HOURS_PER_DAY, annualEntitlement, annualPeriodInfo } from "./leavecalc.js?v=2";
 export { addDays, addMonths, isPart, ACTIVE_STATUS, HOURS_PER_DAY, annualEntitlement, annualPeriodInfo };
 
 // Firebase 連線設定（這組設定本來就是公開的，安全性由資料庫規則把關）
@@ -268,6 +268,8 @@ export function leaveLegalWarn(draft, reqs) {
   return out.join("；");
 }
 export const STATUS_INFO = {
+  pending_agent: ["warn", "待代理人同意"],
+  agent_declined: ["late", "代理人無法代理"],
   pending_supervisor: ["warn", "待主管審核"],
   pending_admin: ["warn", "待核定"],          // 內部名稱沿用 pending_admin，代表「等副主官／主官最終核定」
   pending: ["warn", "待核定"],                // 舊版補打卡的狀態
@@ -287,7 +289,14 @@ export const OT_MONTH_LIMIT = 46;
 //   補打卡比照辦理（視為 1 天以內）
 // ===================================================================
 export const FINAL_HOURS = HOURS_PER_DAY;
-export const PENDING = ["pending_supervisor", "pending_admin", "pending"];
+export const PENDING = ["pending_agent", "pending_supervisor", "pending_admin", "pending"];
+// ===== 請假代理人 =====
+// 病假、住院病假、生理假、喪假、公傷病假常是臨時請的：不用代理人先同意（代理人只收到通知）
+// 其他假別要先給代理人同意，才會送直屬主管
+export const AGENT_FREE = ["sick", "hospital", "menstrual", "funeral", "injury"];
+export const needsAgent = r => r.kind === "leave" && !AGENT_FREE.includes(r.leaveType);
+// 代理人同意後的下一關
+export const afterAgent = r => r.supervisorEmpId ? "pending_supervisor" : "pending_admin";
 export function normApproval(a) { return { chief: (a && a.chief) || null, deputy: (a && a.deputy) || null }; }
 export function topRole(a, empId) {
   if (!empId) return null;
@@ -317,12 +326,15 @@ export function canFinal(a, myEmpId, r) {
 }
 // 送出後給員工看的提示
 export function routeMsg(a, route, empId) {
+  if (route.status === "pending_agent") return `已送出，等待代理人 ${route.agentName || ""} 同意；同意後才會送主管審核`.replace("  ", " ");
   if (route.status === "pending_supervisor") return "已送出，等待直屬主管審核";
   const f = finalApprover(a, empId);
   return f ? `已送出，等待${TOP_LABEL[topRole(a, f)]}核定` : "已送出，等待管理員核定";
 }
 // 這張單目前停在哪裡（給管理員和主管看）
 export function stageText(a, r, nameOf = x => x) {
+  if (r.status === "pending_agent") return `等待代理人 ${r.agentName || nameOf(r.agent)} 同意`;
+  if (r.status === "agent_declined") return `代理人 ${r.agentName || nameOf(r.agent)} 無法代理，等待 ${r.name || nameOf(r.empId)} 換代理人重新送出`;
   if (r.status === "pending_supervisor") return `等待直屬主管 ${nameOf(r.supervisorEmpId)} 審核`;
   if (r.status === "pending_admin" || r.status === "pending") {
     const f = finalApprover(a, r.empId);
@@ -363,6 +375,13 @@ export function reviewTimeline(r, nameOf = x => x) {
   const out = [];
   const at = t => fmtStamp(t) || "時間未記錄";
   if (r.createdAt) out.push(["📤", `${at(r.createdAt)}　送出申請`]);
+  // 代理人：之前無法代理的紀錄 → 這一次的結果
+  (Array.isArray(r.agentLog) ? r.agentLog : []).forEach(x =>
+    out.push(["↩️", `${at(x.at)}　代理人 ${x.agentName || nameOf(x.agent)} 無法代理${x.note ? `（${x.note}）` : ""}，改請其他人`]));
+  const agName = r.agentName || nameOf(r.agent);
+  if (r.agentBy && r.agentAt && r.status !== "agent_declined") out.push(["🤝", `${at(r.agentAt)}　代理人 ${agName} 同意代理`]);
+  if (r.status === "agent_declined") out.push(["🙅", `${at(r.agentAt)}　代理人 ${agName} 無法代理${r.agentNote ? `：${r.agentNote}` : ""}`]);
+  if (r.agentSkipBy) out.push(["⏭️", `代理人 ${agName} 未回覆，由 ${nameOf(r.agentSkipBy)} 略過`]);
   const finalDone = !!(r.finalBy || r.adminBy || r.reviewedBy);
   if (r.supBy) {
     const rej = r.status === "rejected" && !finalDone;

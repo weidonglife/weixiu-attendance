@@ -9,15 +9,15 @@ import {
   reqTitle, reqWhen, reqSortKey, leaveOverlaps, fmtDateStr
   , isPart, notify, callNotify, NOTIFY_URL, LINE_OA_ID, addDays, closureWins
   , normApproval, topRole, routeOf, afterSupervisor, canFinal, finalApprover, routeMsg, stageText, reviewNotes,
-  approvedByText, TOP_LABEL, PENDING, leaveListOf, LL_DAYS, LEAVE_LABEL, timelineHtml, EVENT_CATS,
+  approvedByText, TOP_LABEL, PENDING, needsAgent, afterAgent, leaveListOf, LL_DAYS, LEAVE_LABEL, timelineHtml, EVENT_CATS,
   canCancelLeave, cancelText, cancelOrigWhen, CANCEL_DAYS
-} from "./common.js?v=28";
-import { submitCancel, withdrawCancel, reviewCancel } from "./cancel.js?v=1";
+} from "./common.js?v=29";
+import { submitCancel, withdrawCancel, reviewCancel } from "./cancel.js?v=2";
 import { onAuthStateChanged, updatePassword, EmailAuthProvider, reauthenticateWithCredential } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
-import { adoptUserLang, setLangSaver } from "./i18n.js?v=12";
-import { startBoard } from "./board.js?v=31";
-import { startCalendar } from "./calendar.js?v=19";
-import { resetPassword, resetDevice, plainEmp } from "./acct.js?v=2";
+import { adoptUserLang, setLangSaver } from "./i18n.js?v=13";
+import { startBoard } from "./board.js?v=32";
+import { startCalendar } from "./calendar.js?v=20";
+import { resetPassword, resetDevice, plainEmp } from "./acct.js?v=3";
 import {
   doc, getDoc, setDoc, updateDoc, addDoc, deleteDoc, collection, query, where, getDocs, serverTimestamp, onSnapshot,
   writeBatch, Timestamp
@@ -667,10 +667,13 @@ async function loadAgents() {
     loadCalLinks();
     loadReview();
     const list = all.filter(p => p.empId && p.empId !== me.empId);
-    $("lvAgent").innerHTML = '<option value="">（不指定）</option>' +
-      list.map(p => `<option value="${esc(p.empId)}">${esc(p.name)}（${esc(p.empId)}）</option>`).join("");
+    agentOpts = list.map(p => `<option value="${esc(p.empId)}">${esc(p.name)}（${esc(p.empId)}）</option>`).join("");
+    $("lvAgent").innerHTML = '<option value="">（請選擇）</option>' + agentOpts;
+    updateLeaveCalc();
+    renderMyRequests();
   } catch (e) { console.warn("agents", e); }
 }
+let agentOpts = "";
 function agentFields() {
   const sel = $("lvAgent"), v = sel.value;
   if (!v) return {};
@@ -733,6 +736,9 @@ function checkLeave(r) {
 function updateLeaveCalc() {
   const t = LEAVE_TYPES.find(x => x.key === $("lvType").value);
   $("lvTypeNote").textContent = t && t.note ? t.note : "";
+  const need = needsAgent({ kind: "leave", leaveType: $("lvType").value });
+  $("lvAgentLbl").textContent = need ? "代理人（必填）" : "代理人（選填）";
+  $("lvAgent").options[0].textContent = need ? "（請選擇）" : "（不指定）";
   if (!me) return;
   const { hours, error } = checkLeave(leaveDraft());
   const el = $("lvCalc");
@@ -796,6 +802,8 @@ $("btnLeave").onclick = async () => {
   const { hours, error } = checkLeave(r);
   if (error) { showMsg(msg, error, "err"); return; }
   if (!reason) { showMsg(msg, "請填寫事由", "err"); return; }
+  const ag = agentFields();
+  if (needsAgent({ kind: "leave", ...r }) && !ag.agent) { showMsg(msg, "請選擇代理人：代理人同意後，假單才會送給主管", "err"); return; }
   const warn = leaveLegalWarn({ ...r, hours }, myReqs);
   if (warn && !lvConfirm) {
     lvConfirm = true;
@@ -807,10 +815,11 @@ $("btnLeave").onclick = async () => {
   $("btnLeave").disabled = true;
   try {
     const route = routeOf(approval, me);
+    if (needsAgent({ kind: "leave", ...r })) route.status = "pending_agent";
     const ref = doc(collection(db, "requests"));
     const data = {
       uid: me.uid, empId: me.empId, name: me.name, company: me.company,
-      kind: "leave", ...r, hours, ym: ymOfStr(r.startDate), reason, ...agentFields(),
+      kind: "leave", ...r, hours, ym: ymOfStr(r.startDate), reason, ...ag,
       ...route, createdAt: serverTimestamp()
     };
     // 假單和「請假一覽」一起寫入
@@ -819,7 +828,7 @@ $("btnLeave").onclick = async () => {
     batch.set(doc(db, "leaveList", ref.id), leaveListOf(data));
     await batch.commit();
     notify("request", ref.id);
-    showMsg(msg, routeMsg(approval, route, me.empId), "ok");
+    showMsg(msg, routeMsg(approval, { ...route, agentName: ag.agentName }, me.empId), "ok");
     $("lvReason").value = "";
     $("lvAgent").value = "";
     await loadRequests();
@@ -923,10 +932,42 @@ function renderMyRequests() {
       <div class="meta">${esc(reqWhen(r))}</div>
       <div class="meta">事由：${esc(r.reason)}</div>${agentLine(r)}
       ${noteLines(r)}
-      ${r.status === "pending_supervisor" || r.status === "pending_admin"
+      ${resendBlock(r)}
+      ${["pending_agent", "agent_declined", "pending_supervisor", "pending_admin"].includes(r.status)
         ? `<div class="acts"><button class="small secondary" data-cancel="${r.id}">取消申請</button></div>` : ""}
       ${cancelBlock(r)}
     </div>`).join("") : "尚無申請";
+}
+
+// ===== 代理人無法代理：換一位代理人重新送出 =====
+function resendBlock(r) {
+  if (r.status !== "agent_declined") return "";
+  const opts = agentOpts.replace(`value="${esc(r.agent)}"`, `value="${esc(r.agent)}" disabled`);
+  return `<div class="ag-box"><b>🙅 代理人 ${esc(r.agentName || nameOf(r.agent))} 無法代理</b>
+    ${r.agentNote ? `<div class="muted">原因：${esc(r.agentNote)}</div>` : ""}
+    <div class="muted">請換一位代理人重新送出，或取消這張申請。</div>
+    <div class="ag-row"><select data-ag-sel="${r.id}"><option value="">（選新的代理人）</option>${opts}</select>
+    <button class="small" data-ag-resend="${r.id}">換代理人重新送出</button></div>
+    <div class="msg hidden" data-ag-msg="${r.id}"></div></div>`;
+}
+async function resendAgent(r) {
+  const sel = document.querySelector(`[data-ag-sel="${r.id}"]`), m = document.querySelector(`[data-ag-msg="${r.id}"]`);
+  const v = sel.value;
+  if (!v) return showMsg(m, "請選擇新的代理人", "err");
+  if (v === r.agent) return showMsg(m, "請選擇另一位代理人", "err");
+  const name = sel.options[sel.selectedIndex].text.replace(/（.*）$/, "");
+  const btn = document.querySelector(`[data-ag-resend="${r.id}"]`); btn.disabled = true;
+  try {
+    const log = [...(Array.isArray(r.agentLog) ? r.agentLog : []), { agent: r.agent, agentName: r.agentName || "", note: r.agentNote || "", at: r.agentAt || null }];
+    const upd = { status: "pending_agent", agent: v, agentName: name, agentBy: null, agentAt: null, agentNote: null, agentAskAt: serverTimestamp(), agentLog: log };
+    const batch = writeBatch(db);
+    batch.update(doc(db, "requests", r.id), upd);
+    batch.set(doc(db, "leaveList", r.id), leaveListOf({ ...r, status: "pending_agent" }));
+    await batch.commit();
+    notify("request", r.id);
+    showMsg($("reqMsg"), `已改請 ${name} 代理，等他同意後就會送主管審核`, "ok");
+    await loadRequests();
+  } catch (e) { showMsg(m, errMsg(e), "err"); btn.disabled = false; }
 }
 
 // ===== 銷假：已核准、結束不超過 7 天的假，可以全部或部分銷假（要主管核准）=====
@@ -1023,6 +1064,8 @@ $("reqList").onclick = async e => {
     catch (err) { showMsg($("reqMsg"), errMsg(err), "err"); cwd.disabled = false; }
     return;
   }
+  const rs = e.target.closest("button[data-ag-resend]");
+  if (rs) { const r0 = myReqs.find(x => x.id === rs.dataset.agResend); if (r0) resendAgent(r0); return; }
   const btn = e.target.closest("button[data-cancel]");
   if (!btn) return;
   if (!btn.dataset.confirm) { btn.dataset.confirm = "1"; btn.textContent = "確定取消？"; return; }
@@ -1051,6 +1094,8 @@ let doneReqs = [];   // 我最終核定過的請假／加班
 let doneCors = [];   // 我最終核定過的補打卡
 let teamCans = [];   // 我是直屬主管的銷假
 let finalCans = [];  // 等最終核定的銷假
+let agentReqs = [];  // 請我代理的假單
+let skipItems = [];  // 等代理人同意中、主管可以略過的單
 let isSup = false;     // 被設定為某位員工的直屬主管（從 settings/directory 判斷）
 let reviewUnsubs = [];
 let reviewItems = [];
@@ -1067,6 +1112,7 @@ function watchReview() {
   sub(query(collection(db, "requests"), where("supervisorEmpId", "==", me.empId)), v => { teamReqs = v; });
   sub(query(collection(db, "corrections"), where("supervisorEmpId", "==", me.empId)), v => { teamCors = v; });
   sub(query(collection(db, "leaveCancels"), where("supervisorEmpId", "==", me.empId)), v => { teamCans = v; });
+  sub(query(collection(db, "requests"), where("agent", "==", me.empId)), v => { agentReqs = v; });
   if (myTop()) {
     sub(query(collection(db, "leaveCancels"), where("status", "==", "pending_admin")), v => { finalCans = v; });
     sub(query(collection(db, "requests"), where("status", "==", "pending_admin")), v => { finalReqs = v; });
@@ -1078,7 +1124,7 @@ function watchReview() {
 function stopReviewWatch() {
   reviewUnsubs.splice(0).forEach(u => u());
   if (llUnsub) { llUnsub(); llUnsub = null; } llDocs = [];
-  teamReqs = []; teamCors = []; finalReqs = []; finalCors = []; doneReqs = []; doneCors = []; teamCans = []; finalCans = []; isSup = false;
+  teamReqs = []; teamCors = []; finalReqs = []; finalCors = []; doneReqs = []; doneCors = []; teamCans = []; finalCans = []; agentReqs = []; skipItems = []; isSup = false;
 }
 
 const corKey = c => `${c.date} ${c.time}`;
@@ -1093,6 +1139,8 @@ function itemTitle(it, withId = true) {
 function itemWhen(it) { return it.k === "req" ? esc(reqWhen(it.r)) : it.k === "can" ? `原本：${esc(cancelOrigWhen(it.r))}<br><b>${esc(cancelText(it.r))}</b>` : `${esc(it.r.date)} ${esc(it.r.time)}`; }
 function itemHint(it) {
   const r = it.r;
+  if (it.step === "agent") return `${esc(r.name)} 請你在這段時間代理他的工作。你同意後，假單才會送${r.supervisorEmpId ? `給直屬主管 ${esc(nameOf(r.supervisorEmpId))}` : "去核定"}；不方便的話按「無法代理」並寫原因`;
+  if (it.step === "skip") return `代理人 ${esc(r.agentName || nameOf(r.agent))} 還沒回覆（${esc(waitSince(r.agentAskAt || r.createdAt))}）。你可以等他同意，或略過代理人直接審核`;
   if (it.step === "sup") {
     if (it.k === "cor") return "你核准後就生效";
     if (it.k === "can") return afterSupervisor(approval, me.empId, r.origHours) === "approved"
@@ -1106,8 +1154,16 @@ function itemHint(it) {
   return "你核准後就生效";
 }
 
+function waitSince(t) {
+  const ms = t && t.toMillis ? t.toMillis() : null;
+  if (!ms) return "剛送出";
+  const h = Math.floor((Date.now() - ms) / 3600000);
+  return h < 1 ? "剛送出" : h < 24 ? `已等 ${h} 小時` : `已等 ${Math.floor(h / 24)} 天`;
+}
 function loadReview() {
   const items = [];
+  agentReqs.filter(r => r.status === "pending_agent").forEach(r => items.push({ k: "req", step: "agent", r }));
+  skipItems = teamReqs.filter(r => r.status === "pending_agent" && r.agent !== me.empId).map(r => ({ k: "req", step: "skip", r }));
   teamReqs.filter(r => r.status === "pending_supervisor").forEach(r => items.push({ k: "req", step: "sup", r }));
   teamCors.filter(r => r.status === "pending_supervisor").forEach(r => items.push({ k: "cor", step: "sup", r }));
   teamCans.filter(r => r.status === "pending_supervisor").forEach(r => items.push({ k: "can", step: "sup", r }));
@@ -1123,12 +1179,15 @@ function loadReview() {
   const addHist = (list, k) => list.filter(r => !PENDING.includes(r.status) || r.supBy === me.empId).forEach(r => {
     if (seen.has(k + r.id)) return; seen.add(k + r.id); hist.push({ k, r });
   });
-  addHist(teamReqs, "req"); addHist(doneReqs, "req"); addHist(teamCors, "cor"); addHist(doneCors, "cor"); addHist(teamCans, "can");
+  addHist(teamReqs, "req"); addHist(doneReqs, "req");
+  agentReqs.filter(r => r.agentBy === me.empId || (Array.isArray(r.agentLog) && r.agentLog.some(x => x.agent === me.empId)))
+    .forEach(r => { if (!seen.has("req" + r.id)) { seen.add("req" + r.id); hist.push({ k: "req", r }); } }); addHist(teamCors, "cor"); addHist(doneCors, "cor"); addHist(teamCans, "can");
   hist.sort((a, b) => itemKey(b).localeCompare(itemKey(a)));
 
-  const show = isSup || !!myTop() || teamReqs.length > 0 || teamCors.length > 0 || teamCans.length > 0;
+  const show = isSup || !!myTop() || teamReqs.length > 0 || teamCors.length > 0 || teamCans.length > 0 || agentReqs.length > 0;
   $("tabReview").classList.toggle("hidden", !show);
   if ((isSup || myTop()) && !llUnsub) watchLeaveList();
+  $("llCard").classList.toggle("hidden", !(isSup || myTop()));
   const n = items.length;
   $("revCount").textContent = n ? `(${n})` : "";
   $("revBanner").classList.toggle("hidden", !n);
@@ -1136,23 +1195,35 @@ function loadReview() {
   document.title = n ? `(${n}) ${baseTitle}` : baseTitle;
   $("revRole").textContent = myTop()
     ? `你是${TOP_LABEL[myTop()]}：超過 1 天的請假、加班會送到這裡給你核定。`
-    : "1 天以內的申請你核准後就生效；超過 1 天會再送副主官核定。";
+    : isSup || teamReqs.length || teamCors.length || teamCans.length
+      ? "1 天以內的申請你核准後就生效；超過 1 天會再送副主官核定。同事請你當代理人時，也會出現在這裡。"
+      : "同事請假時請你擔任代理人，會出現在這裡。你同意後，假單才會送給主管。";
 
-  $("revList").innerHTML = n ? items.map(it => {
+  const card = it => {
     const r = it.r;
-    return `<div class="req">
+    const acts = it.step === "agent"
+      ? `<input placeholder="無法代理時請寫原因" data-note="${it.k}:${r.id}">
+        <button class="small" data-act="agree" data-k="${it.k}" data-id="${r.id}">同意代理</button>
+        <button class="small danger" data-act="decline" data-k="${it.k}" data-id="${r.id}">無法代理</button>`
+      : it.step === "skip"
+      ? `<input placeholder="意見（選填）" data-note="skip:${r.id}">
+        <button class="small secondary" data-act="approve" data-k="skip" data-id="${r.id}">略過代理人並核准</button>
+        <button class="small danger" data-act="reject" data-k="skip" data-id="${r.id}">駁回</button>`
+      : `<input placeholder="意見（選填）" data-note="${it.k}:${r.id}">
+        <button class="small" data-act="approve" data-k="${it.k}" data-id="${r.id}">核准</button>
+        <button class="small danger" data-act="reject" data-k="${it.k}" data-id="${r.id}">駁回</button>`;
+    return `<div class="req${it.step === "agent" ? " ag-req" : it.step === "skip" ? " ag-wait" : ""}">
+      ${it.step === "agent" ? `<div class="ag-tag">🤝 請你擔任代理人</div>` : ""}
       <div class="top"><span class="title">${itemTitle(it)}</span>${statusTag(r)}</div>
       <div class="meta">${itemWhen(it)}</div>
-      <div class="meta">${it.k === "req" ? "事由" : it.k === "can" ? "銷假原因" : "原因"}：${esc(r.reason)}</div>${it.k === "req" ? agentLine(r) : ""}
+      <div class="meta">${it.k === "req" ? "事由" : it.k === "can" ? "銷假原因" : "原因"}：${esc(r.reason)}</div>${it.k === "req" && it.step !== "agent" ? agentLine(r) : ""}
       ${timelineHtml(r, nameOf)}
       ${r.supNote ? `<div class="meta">主管意見：${esc(r.supNote)}</div>` : ""}
       <div class="meta hint">👉 ${itemHint(it)}</div>
-      <div class="acts">
-        <input placeholder="意見（選填）" data-note="${it.k}:${r.id}">
-        <button class="small" data-act="approve" data-k="${it.k}" data-id="${r.id}">核准</button>
-        <button class="small danger" data-act="reject" data-k="${it.k}" data-id="${r.id}">駁回</button>
-      </div></div>`;
-  }).join("") : "目前沒有待審核的申請";
+      <div class="acts">${acts}</div></div>`;
+  };
+  $("revList").innerHTML = (n ? items.map(card).join("") : "目前沒有待審核的申請")
+    + (skipItems.length ? `<h3 class="ll-h">等代理人同意中（${skipItems.length}）</h3>` + skipItems.map(card).join("") : "");
   $("revHist").innerHTML = hist.length ? hist.slice(0, 20).map(it => `<div class="req">
       <div class="top"><span class="title">${itemTitle(it, false)}</span>${statusTag(it.r)}</div>
       <div class="meta">${itemWhen(it)}</div>${noteLines(it.r)}</div>`).join("") : "尚無紀錄";
@@ -1167,7 +1238,7 @@ function watchLeaveList() {
 }
 function renderLeaveList() {
   const today = todayStr(), to = addDays(today, LL_DAYS);
-  const list = llDocs.filter(r => r.startDate <= to && ["pending_supervisor", "pending_admin", "approved"].includes(r.status));
+  const list = llDocs.filter(r => r.startDate <= to && ["pending_agent", "agent_declined", "pending_supervisor", "pending_admin", "approved"].includes(r.status));
   const now = list.filter(r => r.endDate >= today).sort((a, b) => reqSortKey(a).localeCompare(reqSortKey(b)));
   const past = list.filter(r => r.endDate < today).sort((a, b) => reqSortKey(b).localeCompare(reqSortKey(a)));
   const row = r => `<div class="req">
@@ -1210,10 +1281,26 @@ $("who").onclick = () => { if (!me) return; document.querySelector('#mainTabs [d
 $("revList").onclick = async e => {
   const btn = e.target.closest("button[data-act]");
   if (!btn) return;
-  const it = reviewItems.find(x => x.k === btn.dataset.k && x.r.id === btn.dataset.id);
+  const it = btn.dataset.k === "skip" ? skipItems.find(x => x.r.id === btn.dataset.id)
+    : reviewItems.find(x => x.k === btn.dataset.k && x.r.id === btn.dataset.id);
   if (!it) return;
-  const r = it.r, ok = btn.dataset.act === "approve";
-  const note = (document.querySelector(`#revList input[data-note="${it.k}:${r.id}"]`)?.value || "").trim();
+  const r = it.r, ok = btn.dataset.act === "approve" || btn.dataset.act === "agree";
+  const note = (document.querySelector(`#revList input[data-note="${btn.dataset.k}:${r.id}"]`)?.value || "").trim();
+  if (it.step === "agent") {
+    if (!ok && !note) { showMsg($("revMsg"), "按「無法代理」前，請先在欄位寫原因，讓同事知道", "err"); return; }
+    btn.disabled = true;
+    try {
+      const status = ok ? afterAgent(r) : "agent_declined";
+      const batch = writeBatch(db);
+      batch.update(doc(db, "requests", r.id), { status, agentBy: me.empId, agentAt: serverTimestamp(), agentNote: note });
+      batch.set(doc(db, "leaveList", r.id), leaveListOf({ ...r, status }));
+      await batch.commit();
+      notify("request", r.id);
+      showMsg($("revMsg"), ok ? `已同意代理 ${r.name} 的${reqTitle(r)}，假單已送主管審核` : `已回覆無法代理，${r.name} 會收到通知並換人`, "ok");
+      loadReview();
+    } catch (err) { showMsg($("revMsg"), errMsg(err), "err"); btn.disabled = false; }
+    return;
+  }
   btn.disabled = true;
   if (it.k === "can") {
     try {
@@ -1231,12 +1318,15 @@ $("revList").onclick = async e => {
     if (it.step === "sup") {
       status = !ok ? "rejected" : (it.k === "cor" ? "approved" : afterSupervisor(approval, me.empId, r.hours));
       upd = { status, supBy: me.empId, supAt: serverTimestamp(), supNote: note };
+    } else if (it.step === "skip") {
+      status = !ok ? "rejected" : afterSupervisor(approval, me.empId, r.hours);
+      upd = { status, supBy: me.empId, supAt: serverTimestamp(), supNote: note, agentSkipBy: me.empId };
     } else {
       status = ok ? "approved" : "rejected";
       upd = { status, finalBy: me.empId, finalAt: serverTimestamp(), finalNote: note, finalRole: myTop() };
     }
     const batch = writeBatch(db);
-    batch.update(doc(db, it.k === "req" ? "requests" : "corrections", r.id), upd);
+    batch.update(doc(db, it.k === "cor" ? "corrections" : "requests", r.id), upd);
     if (it.k === "req" && r.kind === "leave") batch.set(doc(db, "leaveList", r.id), leaveListOf({ ...r, status }));
     if (status === "approved") {
       if (it.k === "req" && r.kind === "leave") batch.set(doc(db, "leaveBoard", r.id), lbOf(r));

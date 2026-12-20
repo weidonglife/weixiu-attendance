@@ -7,7 +7,7 @@ import {
   db, esc, todayStr, addDays, weekdayOf, toHolidayMap, isOffDay, offDayLabel, isMakeupDay, closureOf,
   leaveDaySegments, LEAVE_LABEL, COMPANY_LIST
   , EVENT_CATS
-} from "./common.js?v=28";
+} from "./common.js?v=29";
 import { lunarOf } from "./lunar.js?v=1";
 import {
   collection, query, where, onSnapshot, doc, getDoc, addDoc, updateDoc, deleteDoc, serverTimestamp
@@ -19,7 +19,7 @@ const CAT = EVENT_CATS;
 const catOf = e => CAT[e.category || ""] || CAT[""];
 const hh = n => `${String(n).padStart(2, "0")}:00`;
 const ymdNum = s => Number(s.replace(/-/g, ""));
-const PEND = ["pending_supervisor", "pending_admin"];
+const PEND = ["pending_agent", "agent_declined", "pending_supervisor", "pending_admin"];
 const TIMES = (() => { const o = []; for (let m = 7 * 60; m <= 22 * 60; m += 30) o.push(`${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`); return o; })();
 
 // opts: { me: {empId, name}, full: 是否看完整請假（含假別）, admin: 是否可以修改所有活動 }
