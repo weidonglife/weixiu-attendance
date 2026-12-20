@@ -14,7 +14,7 @@ import {
 } from "./common.js?v=29";
 import { submitCancel, withdrawCancel, reviewCancel } from "./cancel.js?v=2";
 import { onAuthStateChanged, updatePassword, EmailAuthProvider, reauthenticateWithCredential } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
-import { adoptUserLang, setLangSaver } from "./i18n.js?v=13";
+import { adoptUserLang, setLangSaver } from "./i18n.js?v=14";
 import { startBoard } from "./board.js?v=32";
 import { startCalendar } from "./calendar.js?v=20";
 import { resetPassword, resetDevice, plainEmp } from "./acct.js?v=3";
@@ -593,16 +593,18 @@ async function loadMonth() {
       const off = offDayLabel(ds, holidays);
       if (off) tags = [["gray", off]].concat(tags.filter(t => t[1] !== "未打上班卡" && t[1] !== "未打下班卡" && t[1] !== "遲到" && t[1] !== "早退"));
       // 當天工時：上班到下班，扣 12:00–13:00 午休（和月報表同一個算法）
-      const h = s.firstIn && s.lastOut ? Math.round(workMinutes(s.firstIn.ts, s.lastOut.ts) / 60 * 100) / 100 : 0;
-      if (h) { totH += h; totD++; }
+      // 顯示成「時:分」（8:51），不用小數小時（8.85 容易看成 8 小時 85 分）
+      const mins = s.firstIn && s.lastOut ? Math.round(workMinutes(s.firstIn.ts, s.lastOut.ts)) : 0;
+      const h = mins > 0 ? `${Math.floor(mins / 60)}:${String(mins % 60).padStart(2, "0")}` : "";
+      if (mins > 0) { totH += mins; totD++; }
       rows.push(`<tr><td>${fmtYmd(ymd)}</td>
         <td>${s.firstIn ? fmtTime(s.firstIn.ts) : "—"}</td>
         <td>${s.lastOut ? fmtTime(s.lastOut.ts) : "—"}</td>
         <td>${tagsHtml(tags.length ? tags : [["ok", "正常"]])}</td>
-        <td class="c-h">${h ? `<b>${h}</b> h` : "—"}</td></tr>`);
+        <td class="c-h">${h ? `<b>${h}</b>` : "—"}</td></tr>`);
     }
     body.innerHTML = rows.reverse().join("") || `<tr><td colspan="5" class="muted">本月尚無紀錄</td></tr>`;
-    if (totD) $("monthHours").textContent = `本月工時合計 ${Math.round(totH * 100) / 100} 小時（${totD} 天）`;
+    if (totD) $("monthHours").textContent = `本月工時合計 ${Math.floor(totH / 60)} 小時 ${totH % 60} 分（${totD} 天）`;
   } catch (e) { body.innerHTML = `<tr><td colspan="5">${esc(errMsg(e))}</td></tr>`; }
 }
 
