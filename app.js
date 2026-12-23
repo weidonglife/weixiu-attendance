@@ -14,7 +14,7 @@ import {
 } from "./common.js?v=29";
 import { submitCancel, withdrawCancel, reviewCancel } from "./cancel.js?v=2";
 import { onAuthStateChanged, updatePassword, EmailAuthProvider, reauthenticateWithCredential } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
-import { adoptUserLang, setLangSaver } from "./i18n.js?v=15";
+import { adoptUserLang, setLangSaver } from "./i18n.js?v=16";
 import { startBoard } from "./board.js?v=32";
 import { startCalendar } from "./calendar.js?v=20";
 import { resetPassword, resetDevice, plainEmp } from "./acct.js?v=3";
@@ -240,7 +240,7 @@ document.querySelectorAll("#mainTabs button[data-tab]").forEach(btn => {
 });
 
 // 從 LINE 卡片「開啟完整行事曆」進來（網址帶 ?tab=cal）：登入後直接打開那個分頁
-const START_TAB = { cal: "pCal", ev: "pEv", review: "pReview", leave: "pLeave", board: "pBoard" }[new URLSearchParams(location.search).get("tab")] || "";
+const START_TAB = { cal: "pCal", ev: "pEv", review: "pReview", leave: "pLeave", board: "pBoard", me: "pMe" }[new URLSearchParams(location.search).get("tab")] || "";
 let startTabDone = false;
 function openStartTab() {
   if (startTabDone || !START_TAB) return;
@@ -407,6 +407,7 @@ $("shiftList").onclick = async e => {
 };
 
 // ===== LINE 通知綁定 =====
+let lineOkShown = false;
 async function loadLine() {
   if (!NOTIFY_URL) return; // 通知服務還沒設定好時不顯示
   $("lineCard").classList.remove("hidden");
@@ -414,11 +415,18 @@ async function loadLine() {
   $("lineBody").innerHTML = `<p class="muted">讀取中…</p>`;
   try {
     const r = await callNotify("status");
+    $("lineNudge").classList.toggle("hidden", !!r.bound);
+    if (r.bound && new URLSearchParams(location.search).get("line") === "ok" && !lineOkShown) {
+      lineOkShown = true;
+      showMsg($("lineMsg"), "✅ LINE 綁定完成！之後的審核通知會傳到你的 LINE", "ok");
+    }
     $("lineBody").innerHTML = r.bound
       ? `<p>✅ 已綁定 LINE${r.displayName ? `（${esc(r.displayName)}）` : ""}。請假、加班、補打卡的審核通知會傳到你的 LINE。</p>
          <button class="small secondary" type="button" data-line="unbind">解除綁定</button>`
       : `<p class="muted">綁定後，有人送申請給你審核、或你的申請有結果時，會馬上用 LINE 通知你。</p>
-         <button type="button" data-line="bind">綁定 LINE</button>`;
+         <button type="button" class="line-login" data-line="login">用 LINE 一鍵綁定</button>
+         <p class="muted small" style="margin-top:8px">按下去會打開 LINE 的授權畫面，按「許可」後就綁定好了，也會順便加 WeiWork 官方帳號好友。</p>
+         <p class="muted small"><a href="#" data-line="bind">LINE 授權畫面打不開？改用綁定碼</a></p>`;
   } catch (e) { $("lineBody").innerHTML = `<p class="muted">暫時無法連線到通知服務（${esc(e.message)}）</p>`; }
 }
 $("lineBody").onclick = async e => {
@@ -426,6 +434,13 @@ $("lineBody").onclick = async e => {
   if (!btn) return;
   const act = btn.dataset.line;
   if (act === "check") { loadLine(); return; }
+  if (act === "bind") e.preventDefault();
+  if (act === "login") {
+    btn.disabled = true;
+    try { const { url } = await callNotify("loginStart"); location.href = url; }
+    catch (err) { showMsg($("lineMsg"), errMsg(err), "err"); btn.disabled = false; }
+    return;
+  }
   if (act === "unbind" && !btn.dataset.confirm) { btn.dataset.confirm = "1"; btn.textContent = "確定解除？"; return; }
   btn.disabled = true;
   try {
@@ -1279,6 +1294,7 @@ async function addCorrectionPunch(batch, c) {
 }
 
 $("revBanner").onclick = () => $("tabReview").click();
+$("lineNudge").onclick = () => { document.querySelector('#mainTabs [data-tab="pMe"]').click(); $("lineCard").scrollIntoView({ block: "center" }); };
 // 右上角的名字＝「我的設定」
 $("who").onclick = () => { if (!me) return; document.querySelector('#mainTabs [data-tab="pMe"]').click(); window.scrollTo(0, 0); };
 $("revList").onclick = async e => {

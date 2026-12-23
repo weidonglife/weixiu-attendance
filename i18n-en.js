@@ -438,6 +438,12 @@ export const EXACT = {
   "兒童節及民族掃墓節": "Children's Day & Tomb Sweeping Day", "勞動節": "Labor Day", "國慶日": "National Day",
   "孔子誕辰紀念日/教師節": "Teachers' Day", "教師節": "Teachers' Day", "臺灣光復暨金門古寧頭大捷紀念日": "Taiwan Retrocession Day",
   "臺灣光復節": "Taiwan Retrocession Day", "行憲紀念日": "Constitution Day", "放假": "Day off",
+  // ===== LINE 一鍵綁定 =====
+  "📲 還沒綁定 LINE，收不到審核通知。點這裡一鍵綁定": "📲 LINE isn't linked yet, so you won't get approval notices. Tap here to link it",
+  "用 LINE 一鍵綁定": "Link with LINE",
+  "按下去會打開 LINE 的授權畫面，按「許可」後就綁定好了，也會順便加 WeiWork 官方帳號好友。": "This opens LINE's permission screen. Tap “Allow” and you're linked; it also adds the WeiWork official account as a friend.",
+  "LINE 授權畫面打不開？改用綁定碼": "Permission screen won't open? Use a code instead",
+  "✅ LINE 綁定完成！之後的審核通知會傳到你的 LINE": "✅ LINE linked! Approval notices will now come to your LINE",
   // ===== 請假代理人 =====
   "代理人（必填）": "Stand-in (required)", "（請選擇）": "(Select)", "（選新的代理人）": "(New stand-in)",
   "待代理人同意": "Awaiting stand-in", "代理人無法代理": "Stand-in unavailable",
