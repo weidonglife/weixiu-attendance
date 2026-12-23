@@ -349,7 +349,10 @@ service cloud.firestore {
         && request.resource.data.hours is number
         && request.resource.data.hours > 0 && request.resource.data.hours <= 2000
         && request.resource.data.ym is int
-        && request.resource.data.reason is string && request.resource.data.reason.size() > 0
+        // 事由必填；特休可以不填
+        && request.resource.data.reason is string && request.resource.data.reason.size() <= 300
+        && (request.resource.data.reason.size() > 0
+            || (request.resource.data.kind == 'leave' && request.resource.data.get('leaveType', '') == 'annual'))
         && (!('agent' in request.resource.data) || (request.resource.data.agent is string && request.resource.data.agent.size() <= 20))
         && (!('agentName' in request.resource.data) || (request.resource.data.agentName is string && request.resource.data.agentName.size() <= 50))
         && reqRouteOk(request.resource.data)

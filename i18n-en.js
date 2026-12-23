@@ -144,7 +144,7 @@ export const EXACT = {
   "開始時間": "Start time",
   "結束日期": "End date",
   "結束時間": "End time",
-  "事由（必填）": "Reason (required)",
+  "事由（必填）": "Reason (required)", "事由（選填）": "Reason (optional)", "（未填）": "(none)",
   "代理人（選填）": "Stand-in (optional)",
   "（不指定）": "(none)",
   "送出請假申請": "Submit leave request",
@@ -460,7 +460,7 @@ export const EXACT = {
 
 export const PATS = [
   // 使用者輸入的內容：前面的標題翻譯，後面照原文
-  [/^事由：([\s\S]*)$/, m => `Reason: ${m[1]}`],
+  [/^事由：([\s\S]*)$/, m => `Reason: ${m[1] === "（未填）" ? "(none)" : m[1]}`],
   [/^原因：([\s\S]*)$/, m => `Reason: ${m[1]}`],
   [/^代理人：(.*)$/, m => `Stand-in: ${m[1].replace(/（(.+?)）/, " ($1)")}`],
   [/^主管意見：([\s\S]*)$/, m => `Supervisor's note: ${m[1]}`],

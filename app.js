@@ -14,7 +14,7 @@ import {
 } from "./common.js?v=29";
 import { submitCancel, withdrawCancel, reviewCancel } from "./cancel.js?v=2";
 import { onAuthStateChanged, updatePassword, EmailAuthProvider, reauthenticateWithCredential } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
-import { adoptUserLang, setLangSaver } from "./i18n.js?v=14";
+import { adoptUserLang, setLangSaver } from "./i18n.js?v=15";
 import { startBoard } from "./board.js?v=32";
 import { startCalendar } from "./calendar.js?v=20";
 import { resetPassword, resetDevice, plainEmp } from "./acct.js?v=3";
@@ -741,6 +741,7 @@ function updateLeaveCalc() {
   const need = needsAgent({ kind: "leave", leaveType: $("lvType").value });
   $("lvAgentLbl").textContent = need ? "代理人（必填）" : "代理人（選填）";
   $("lvAgent").options[0].textContent = need ? "（請選擇）" : "（不指定）";
+  $("lvReasonLbl").textContent = $("lvType").value === "annual" ? "事由（選填）" : "事由（必填）";
   if (!me) return;
   const { hours, error } = checkLeave(leaveDraft());
   const el = $("lvCalc");
@@ -803,7 +804,7 @@ $("btnLeave").onclick = async () => {
   const reason = $("lvReason").value.trim();
   const { hours, error } = checkLeave(r);
   if (error) { showMsg(msg, error, "err"); return; }
-  if (!reason) { showMsg(msg, "請填寫事由", "err"); return; }
+  if (!reason && r.leaveType !== "annual") { showMsg(msg, "請填寫事由", "err"); return; }
   const ag = agentFields();
   if (needsAgent({ kind: "leave", ...r }) && !ag.agent) { showMsg(msg, "請選擇代理人：代理人同意後，假單才會送給主管", "err"); return; }
   const warn = leaveLegalWarn({ ...r, hours }, myReqs);
@@ -932,7 +933,7 @@ function renderMyRequests() {
   $("reqList").innerHTML = list.length ? list.map(r => `<div class="req">
       <div class="top"><span class="title">${esc(reqTitle(r))}・${r.hours} 小時</span>${statusTag(r)}</div>
       <div class="meta">${esc(reqWhen(r))}</div>
-      <div class="meta">事由：${esc(r.reason)}</div>${agentLine(r)}
+      <div class="meta">事由：${esc(r.reason || "（未填）")}</div>${agentLine(r)}
       ${noteLines(r)}
       ${resendBlock(r)}
       ${["pending_agent", "agent_declined", "pending_supervisor", "pending_admin"].includes(r.status)
@@ -1218,7 +1219,7 @@ function loadReview() {
       ${it.step === "agent" ? `<div class="ag-tag">🤝 請你擔任代理人</div>` : ""}
       <div class="top"><span class="title">${itemTitle(it)}</span>${statusTag(r)}</div>
       <div class="meta">${itemWhen(it)}</div>
-      <div class="meta">${it.k === "req" ? "事由" : it.k === "can" ? "銷假原因" : "原因"}：${esc(r.reason)}</div>${it.k === "req" && it.step !== "agent" ? agentLine(r) : ""}
+      <div class="meta">${it.k === "req" ? "事由" : it.k === "can" ? "銷假原因" : "原因"}：${esc(r.reason || "（未填）")}</div>${it.k === "req" && it.step !== "agent" ? agentLine(r) : ""}
       ${timelineHtml(r, nameOf)}
       ${r.supNote ? `<div class="meta">主管意見：${esc(r.supNote)}</div>` : ""}
       <div class="meta hint">👉 ${itemHint(it)}</div>

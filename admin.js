@@ -1258,7 +1258,7 @@ function reqCardHtml(r, bal, today) {
   const typeCls = r.kind === "overtime" ? "ot" : r.leaveType === "sick" || r.leaveType === "hospital" ? "sick" : r.leaveType === "annual" || r.leaveType === "comp" ? "annual" : "personal";
   const rows = r._cancel
     ? [["銷假內容", cancelText(r._cancel)], ["銷假原因", r.reason], ...(r.supNote ? [["主管意見", r.supNote]] : [])]
-    : [["事由", r.reason], ...(r.agentName ? [["代理人", r.agentName]] : []), ...(r.supNote ? [["主管意見", r.supNote]] : []), ...(bal ? [["餘額", bal]] : [])];
+    : [["事由", r.reason || "（未填）"], ...(r.agentName ? [["代理人", r.agentName]] : []), ...(r.supNote ? [["主管意見", r.supNote]] : []), ...(bal ? [["餘額", bal]] : [])];
   return `<div class="req rq-card">
     <div class="rq-head">
       <span class="rq-av">${esc((r.name || "?").slice(0, 1))}</span>
@@ -1388,7 +1388,7 @@ async function loadRecords() {
     $("recList").innerHTML = monthReqs.length ? monthReqs.map(r => `<div class="req">
         <div class="top"><span class="title">${esc(r.name)}（${esc(r.empId)}）・${esc(reqTitle(r))}・${r.hours} 小時</span>${statusTag(r)}</div>
         <div class="meta">${esc(reqWhen(r))}</div>
-        <div class="meta">事由：${esc(r.reason)}</div>${r.agentName ? `<div class="meta">代理人：${esc(r.agentName)}</div>` : ""}
+        <div class="meta">事由：${esc(r.reason || "（未填）")}</div>${r.agentName ? `<div class="meta">代理人：${esc(r.agentName)}</div>` : ""}
         ${timelineHtml(r, staffName)}
         ${[...reviewNotes(r, staffName), PENDING.includes(r.status) ? "⏳ " + stageText(approval, r, staffName) : ""]
           .filter(Boolean).map(x => `<div class="meta">${esc(x)}</div>`).join("")}
