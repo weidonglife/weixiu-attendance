@@ -7,11 +7,11 @@ import {
   LEAVE_LABEL, STATUS_INFO, reqTitle, reqWhen, reqSortKey,
   computeMonthReport, leaveBalanceOverview, fmtTimeSec, OT_COMP_LABEL,
   isPart, EMP_TYPE_LABEL, closureWins, closureOf, closureText, notify, callNotify, NOTIFY_URL, annualEntitlement, workMinutes, FULLTIME_YEAR_HOURS, addMonths, HOURS_PER_DAY,
-  normApproval, topRole, TOP_LABEL, PENDING, needsAgent, stageText, reviewNotes, approvedByText, leaveListOf, LL_KEYS, LL_DAYS, addDays, timelineHtml, fmtStamp, finalApprover, annualPeriodInfo, compLots, compPayDeadline, cancelText
-} from "./common.js?v=29";
-import { reviewCancel } from "./cancel.js?v=2";
-import { startCalendar } from "./calendar.js?v=20";
-import { resetPassword, resetDevice } from "./acct.js?v=3";
+  normApproval, topRole, TOP_LABEL, PENDING, needsAgent, stageText, reviewNotes, approvedByText, leaveListOf, LL_KEYS, LL_DAYS, addDays, timelineHtml, fmtStamp, finalApprover, annualPeriodInfo, compLots, compPayDeadline, cancelText, otPayBuckets, weekdayOf
+} from "./common.js?v=30";
+import { reviewCancel } from "./cancel.js?v=3";
+import { startCalendar } from "./calendar.js?v=21";
+import { resetPassword, resetDevice } from "./acct.js?v=4";
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import {
   getAuth, onAuthStateChanged, createUserWithEmailAndPassword, signOut
@@ -1072,8 +1072,9 @@ async function loadSettle() {
     });
     crow.sort((a, b) => (a.st === "paid") - (b.st === "paid") || a.l.exp.localeCompare(b.l.exp));
     // 補休期限末日＝到期日（exp）前一天
+    const payNote = l => { const bs = otPayBuckets(otDayKind(l.date), l.hours, l.left); return bs.length ? `<div class="ct-pay">${esc(OT_KIND_LABEL[otDayKind(l.date)])}：${bs.map(([t, h]) => `${esc(t)} ${fmtHours(h)}`).join("、")}</div>` : ""; };
     cbody.innerHTML = crow.map(({ s, l, st }) => `<tr class="${st === "expired" ? "hl" : ""}"><td class="c-who"><span class="empno">${esc(s.empId)}</span>${esc(s.name)}</td>
-      <td class="c-a" data-l="加班日期">${esc(l.date)}</td><td class="c-b" data-l="補休期限">${esc(addDays(l.exp, -1))}</td><td class="c-c" data-l="未休時數">${fmtHours(st === "paid" ? Number(l.paid.hours) || 0 : l.left)}</td>
+      <td class="c-a" data-l="加班日期">${esc(l.date)}</td><td class="c-b" data-l="補休期限">${esc(addDays(l.exp, -1))}</td><td class="c-c" data-l="未休時數">${fmtHours(st === "paid" ? Number(l.paid.hours) || 0 : l.left)}${st === "expired" ? payNote(l) : ""}</td>
       <td class="c-act">${st === "expired"
         ? `<span class="tag late">已到期，改發加班費</span><br><span class="muted small">應於 ${esc(compPayDeadline(l.exp))} 前發給（或下次發薪日），依加班當日標準計算</span><br>
            <button class="small" data-ct="pay" data-uid="${s.uid}" data-lot="${esc(l.id)}">已發給</button>`
@@ -1112,7 +1113,7 @@ $("stBody").addEventListener("click", async e => {
 // ===== 特休通知（施行細則第 24 條第 3 項、第 24-2 條）=====
 // 通知由 LINE 通知服務每天 09:00 自動發送並記錄在 annualNotices；這裡顯示最近一次，並可手動補發排休提醒
 let noticeOf = {};
-const NOTICE_TYPE = { grant: "年度告知", r60: "排休提醒（剩 60 天）", r30: "排休提醒（剩 30 天）", manual: "手動提醒排休" };
+const NOTICE_TYPE = { grant: "年度告知", r60: "排休提醒（剩 60 天）", r30: "排休提醒（剩 30 天）", manual: "手動提醒排休", comp30: "補休到期提醒" };
 function tsMs(t) { return t && typeof t.toMillis === "function" ? t.toMillis() : t ? Date.parse(t) || 0 : 0; }
 function fmtTs(t) {
   const ms = tsMs(t); if (!ms) return "";
@@ -1121,7 +1122,7 @@ function fmtTs(t) {
   return `${g("year")}-${g("month")}-${g("day")} ${g("hour")}:${g("minute")}`;
 }
 function noticeCell(s, cur, left = 0) {
-  const list = noticeOf[s.empId] || [], last = list[0];
+  const list = (noticeOf[s.empId] || []).filter(n => n.type !== "comp30"), last = list[0];
   const grant = cur ? list.find(n => n.type === "grant" && n.periodStart === cur.start && n.ok) : null;
   let h = last
     ? `${last.ok ? '<span class="tag ok">已送出</span>' : `<span class="tag late">未送達：${esc(last.error || "失敗")}</span>`}
@@ -1174,6 +1175,13 @@ $("ctBody").addEventListener("click", async e => {
     loadSettle();
   } catch (err) { showMsg($("stMsg"), errMsg(err), "err"); btn.disabled = false; }
 });
+// 加班那天是平日、休息日（週六）或例假／國定假日（週日、國定假日）：補休到期改發加班費時依當日標準計算
+const OT_KIND_LABEL = { weekday: "平日加班", rest: "休息日加班", off: "例假／國定假日加班" };
+function otDayKind(d) {
+  if (holidays && holidays.has && holidays.has(d)) return "off";
+  const w = weekdayOf(d);
+  return w === 0 ? "off" : w === 6 ? "rest" : "weekday";
+}
 $("stXlsx").onclick = async () => {
   try {
     await loadXlsx();
@@ -1184,9 +1192,10 @@ $("stXlsx").onclick = async () => {
         prev && prev.settle ? prev.settle.pay : "", prev && prev.settle ? prev.settle.defer : "", prev && prev.settle ? prev.settle.byName || "" : "",
         cur ? `${cur.start} ~ ${addDays(cur.end, -1)}` : "", cur ? cur.total - cur.used : ""]));
     const crows = [];
-    settleRows.forEach(({ s, comp }) => comp.expiredLots.forEach(l => crows.push([s.empId, s.name, l.date, l.exp, l.left])));
-    addSheet(wb, "補休到期", ["員工編號 Emp ID", "姓名 Name", "加班日期 OT Date", "補休期限 Last Day", "未休時數 Hours", "發給期限 Pay By"],
-      crows.map(r => [r[0], r[1], r[2], addDays(r[3], -1), r[4], compPayDeadline(r[3])]));
+    settleRows.forEach(({ s, comp }) => comp.expiredLots.forEach(l => crows.push([s.empId, s.name, l])));
+    const B = (l, i) => { const bs = otPayBuckets(otDayKind(l.date), l.hours, l.left); return bs[i] ? `${bs[i][0]}：${bs[i][1]}` : ""; };
+    addSheet(wb, "補休到期", ["員工編號 Emp ID", "姓名 Name", "加班日期 OT Date", "當日類別 Day Type", "加班時數 OT Hours", "補休期限 Last Day", "未休時數 Hours", "時段1 Rate band 1", "時段2 Rate band 2", "時段3 Rate band 3", "發給期限 Pay By"],
+      crows.map(([id, name, l]) => [id, name, l.date, OT_KIND_LABEL[otDayKind(l.date)], l.hours, addDays(l.exp, -1), l.left, B(l, 0), B(l, 1), B(l, 2), compPayDeadline(l.exp)]));
     const prows = [];
     settleRows.forEach(({ s }) => Object.values(s.compSettle || {}).forEach(p =>
       prows.push([s.empId, s.name, p.otDate || "", p.exp ? addDays(p.exp, -1) : "", p.hours, p.payDate || "", p.byName || ""])));

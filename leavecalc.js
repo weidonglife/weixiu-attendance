@@ -48,3 +48,64 @@ export function annualPeriodInfo(emp, reqs, start) {
   return { start: ent.start, end: ent.end, days: ent.days, base, carry, pre, used, total, unused, payOnly,
     deferrable: unused - payOnly, settle: (emp.annualSettle || {})[ent.start] || null, prevStart: prev ? prev.start : null };
 }
+
+// 補休：加班換得的時數 1 年內要休完（勞基法第 32-1 條，期限由勞資約定）
+//   施行細則第 22-2 條：依加班先後順序補休；期限超過特休年度（本系統用到職週年制）末日者，以該年度末日為期限
+export const COMP_MONTHS = 12;
+export function compExpiry(date, hireDate) {
+  const exp = addMonths(date, COMP_MONTHS);
+  const ent = hireDate ? annualEntitlement(hireDate, date) : null;
+  return ent && ent.end && ent.end < exp ? ent.end : exp;   // exp＝當天起就不能再用
+}
+// 到期補休的發給期限：補休期限末日（exp 前一天）起 30 日內（或次一工資給付日）
+export function compPayDeadline(exp) { return addDays(exp, 29); }
+// paid：users.compSettle＝{ 加班申請 id: { hours, payDate, at, by, byName } }，已折發工資的到期補休
+export function compLots(reqs, today, hireDate, paid = {}) {
+  const active = r => ACTIVE_STATUS.includes(r.status);
+  const lots = reqs.filter(r => r.kind === "overtime" && r.comp === "comp" && r.status === "approved")
+    .map(r => ({ id: r.id, date: r.date, exp: compExpiry(r.date, hireDate), hours: r.hours || 0, left: r.hours || 0 }))
+    .sort((x, y) => x.date.localeCompare(y.date) || x.exp.localeCompare(y.exp));
+  const uses = reqs.filter(r => r.kind === "leave" && r.leaveType === "comp" && active(r))
+    .sort((x, y) => x.startDate.localeCompare(y.startDate));
+  const short = {};
+  for (const u of uses) {
+    let need = u.hours || 0;
+    for (const l of lots) {
+      if (need <= 0) break;
+      if (l.left <= 0 || l.exp <= u.startDate) continue;   // 請假那天已經到期的不能用
+      if (l.date > u.startDate) continue;                    // 請假日之後才加班換得的補休，不能拿來抵這次請假
+      const t = Math.min(need, l.left); l.left -= t; need -= t;
+    }
+    if (need > 0) short[u.id] = need;
+  }
+  for (const l of lots) {                                   // 已折發工資的到期補休：不再列為未處理
+    const p = paid && paid[l.id];
+    if (p) { l.paid = p; l.left = Math.max(0, l.left - (Number(p.hours) || 0)); }
+  }
+  const paidLots = lots.filter(l => l.paid);
+  const expiredLots = lots.filter(l => l.left > 0 && l.exp <= today);
+  const live = lots.filter(l => l.left > 0 && l.exp > today);
+  return {
+    lots, short, paidLots,
+    expired: expiredLots.reduce((a, l) => a + l.left, 0), expiredLots,
+    left: live.reduce((a, l) => a + l.left, 0),
+    next: live[0] ? { exp: live[0].exp, hours: live.filter(l => l.exp === live[0].exp).reduce((a, l) => a + l.left, 0) } : null
+  };
+}
+
+// 補休到期改發加班費：沒休完的時數落在加班的哪一段（勞基法第 24 條）
+//   先用掉的時數算加班的前段，沒休完的算後段（費率較高，對員工有利）
+//   kind：weekday＝平日、rest＝休息日、off＝例假或國定假日（依第 39、40 條另計）
+export function otPayBuckets(kind, total, unused) {
+  const used = Math.max(0, (Number(total) || 0) - (Number(unused) || 0));
+  const segs = kind === "weekday" ? [[2, "前 2 小時（1⅓ 倍）"], [Infinity, "第 3 小時起（1⅔ 倍）"]]
+    : kind === "rest" ? [[2, "前 2 小時（1⅓ 倍）"], [8, "第 3–8 小時（1⅔ 倍）"], [Infinity, "第 9 小時起（2⅔ 倍）"]]
+    : [[Infinity, "例假／國定假日（加倍發給）"]];
+  const out = []; let from = 0;
+  for (const [to, label] of segs) {
+    const a = Math.max(from, used), b = Math.min(to, Number(total) || 0);
+    if (b > a) out.push([label, Math.round((b - a) * 100) / 100]);
+    from = to;
+  }
+  return out;
+}

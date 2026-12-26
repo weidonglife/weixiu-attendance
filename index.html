@@ -12,7 +12,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700&family=Space+Grotesk:wght@700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=65">
+<link rel="stylesheet" href="style.css?v=66">
 <link rel="stylesheet" href="board.css?v=20">
 </head>
 <body>
@@ -194,6 +194,7 @@
         <div><label for="lvAgent" id="lvAgentLbl">代理人（必填）</label><select id="lvAgent"><option value="">（請選擇）</option></select></div>
       </div>
       <p id="lvTypeNote" class="muted" style="margin:4px 0 0"></p>
+      <div id="lvCompHint" class="comp-hint hidden"></div>
       <div class="row row2">
         <div><label for="lvStartDate">開始日期</label><input id="lvStartDate" type="date"></div>
         <div><label for="lvEndDate">結束日期</label><input id="lvEndDate" type="date"></div>
@@ -215,10 +216,11 @@
         <div><label for="otDate">日期</label><input id="otDate" type="date"></div>
         <div><label for="otComp">補償方式</label>
           <select id="otComp">
+            <option value="comp" selected>換成補休</option>
             <option value="pay">領加班費</option>
-            <option value="comp">換成補休</option>
           </select></div>
       </div>
+      <p id="otCompNote" class="muted small" style="margin:4px 0 0">預設換成補休，1 年內要休完（最晚到特休年度結束），到期沒休完會自動改發加班費。想直接領加班費，也可以改選「領加班費」。</p>
       <div class="row row2">
         <div><label for="otStart">開始時間</label><input id="otStart" type="time" step="1800"></div>
         <div><label for="otEnd">結束時間</label><input id="otEnd" type="time" step="1800"></div>
@@ -293,6 +295,6 @@
   <footer class="note">唯修科技 · 傳創機電 · 唯校中心</footer>
 </div>
 
-<script type="module" src="app.js?v=60"></script>
+<script type="module" src="app.js?v=61"></script>
 </body>
 </html>

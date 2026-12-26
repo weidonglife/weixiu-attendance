@@ -561,3 +561,9 @@ button.ct-void[data-sure="1"] { background: var(--red); color: #fff; border-colo
 .line-nudge:hover { background: #d9f3e3; }
 button.line-login { background: #06c755; border-color: #06c755; color: #fff; }
 button.line-login:hover { background: #05b34c; }
+
+/* 補休提醒（請假時） */
+.comp-hint { background: #eaf2fb; border: 1px solid #c5dcf3; color: #1f3b57; border-radius: 10px; padding: 10px 12px; margin: 8px 0 4px; font-size: 14px; line-height: 1.6; }
+.comp-hint.soon { background: #fff4e8; border-color: #f3d3ae; color: #6b3a08; }
+.comp-hint button { margin-left: 6px; }
+.ct-pay { font-size: 12px; color: #44546a; margin-top: 4px; }

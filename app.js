@@ -11,13 +11,13 @@ import {
   , normApproval, topRole, routeOf, afterSupervisor, canFinal, finalApprover, routeMsg, stageText, reviewNotes,
   approvedByText, TOP_LABEL, PENDING, needsAgent, afterAgent, leaveListOf, LL_DAYS, LEAVE_LABEL, timelineHtml, EVENT_CATS,
   canCancelLeave, cancelText, cancelOrigWhen, CANCEL_DAYS
-} from "./common.js?v=29";
-import { submitCancel, withdrawCancel, reviewCancel } from "./cancel.js?v=2";
+} from "./common.js?v=30";
+import { submitCancel, withdrawCancel, reviewCancel } from "./cancel.js?v=3";
 import { onAuthStateChanged, updatePassword, EmailAuthProvider, reauthenticateWithCredential } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
-import { adoptUserLang, setLangSaver } from "./i18n.js?v=16";
-import { startBoard } from "./board.js?v=32";
-import { startCalendar } from "./calendar.js?v=20";
-import { resetPassword, resetDevice, plainEmp } from "./acct.js?v=3";
+import { adoptUserLang, setLangSaver } from "./i18n.js?v=17";
+import { startBoard } from "./board.js?v=33";
+import { startCalendar } from "./calendar.js?v=21";
+import { resetPassword, resetDevice, plainEmp } from "./acct.js?v=4";
 import {
   doc, getDoc, setDoc, updateDoc, addDoc, deleteDoc, collection, query, where, getDocs, serverTimestamp, onSnapshot,
   writeBatch, Timestamp
@@ -765,8 +765,28 @@ function updateLeaveCalc() {
   el.classList.toggle("err", !!(error || warn));
   el.textContent = error || `共請假 ${fmtHours(hours)}（${hours} 小時，已扣除午休與假日）${warn ? `。注意：${warn}` : ""}`;
   lvConfirm = false; $("btnLeave").textContent = "送出請假申請";
+  compHint();
 }
 let lvConfirm = false;
+// 有補休時，請特休、事假、家庭照顧假前提醒「要不要先用補休」（只提醒，不強制：休哪一種假由員工決定）
+const COMP_HINT_TYPES = ["annual", "personal", "family"];
+function compHint() {
+  const box = $("lvCompHint");
+  const type = $("lvType").value;
+  if (!me || !COMP_HINT_TYPES.includes(type)) { box.classList.add("hidden"); return; }
+  const cl = compLots(myReqs, todayStr(), me.hireDate, me.compSettle || {});
+  if (!(cl.left > 0) || !cl.next) { box.classList.add("hidden"); return; }
+  const days = Math.round((Date.parse(cl.next.exp) - Date.parse(todayStr())) / 86400000);
+  box.classList.toggle("soon", days <= 30);
+  box.innerHTML = `<span>💡 你還有 ${fmtHours(cl.left)} 補休，最早一筆 ${fmtHours(cl.next.hours)} 最晚 ${esc(addDays(cl.next.exp, -1))} 要休完${days <= 30 ? "（快到期了）" : ""}。要不要先用補休？</span>
+    <button type="button" class="small" id="btnUseComp">改用補休</button>`;
+  box.classList.remove("hidden");
+}
+document.addEventListener("click", e => {
+  if (e.target.id !== "btnUseComp") return;
+  $("lvType").value = "comp";
+  $("lvType").dispatchEvent(new Event("change", { bubbles: true }));
+});
 
 function otDraft() {
   return { date: $("otDate").value, startTime: $("otStart").value, endTime: $("otEnd").value, comp: $("otComp").value };
@@ -885,6 +905,7 @@ $("btnOT").onclick = async () => {
     notify("request", ref.id);
     showMsg(msg, routeMsg(approval, route, me.empId), "ok");
     $("otReason").value = "";
+    $("otComp").value = "comp";
     await loadRequests();
     otConfirm = false; $("btnOT").textContent = "送出加班申請";
     $("otCalc").textContent = ""; $("otCalc").classList.remove("err");
@@ -902,6 +923,7 @@ async function loadRequests() {
     myCancels = Object.fromEntries(csnap.docs.map(d => [d.id, { id: d.id, ...d.data() }]));
     renderBalances();
     renderMyRequests();
+    compHint();
   } catch (e) {
     $("balBox").textContent = errMsg(e);
     $("reqList").textContent = errMsg(e);
@@ -920,7 +942,7 @@ function renderBalances() {
       <div class="sub">本年度 ${b.part ? `${b.annualTotal} 小時（兼職按工時比例）` : `${b.ent.days} 天`}，${b.annualCarry ? `＋上年度遞延 ${fmtHours(b.annualCarry)}，` : ""}已用 ${fmtHours(b.annualUsed)}（含審核中${b.annualPre ? `、系統上線前 ${fmtHours(b.annualPre)}` : ""}）<br>年度期間 ${esc(b.ent.start)} ～ ${esc(b.ent.end)}</div></div>`;
   }
   const comp = `<div><div class="sub">補休剩餘</div><div class="num">${fmtHours(b.compLeft)}</div>
-    <div class="sub">加班換得 ${b.compEarned} 小時，已用 ${b.compUsed} 小時${b.compNext ? `<br>${esc(b.compNext.exp)} 前要休完 ${fmtHours(b.compNext.hours)}` : ""}${b.compExpired ? `<br>已到期 ${fmtHours(b.compExpired)}（改發加班費）` : ""}<br>補休 1 年內要休完（最晚到特休年度結束），依加班先後順序使用</div></div>`;
+    <div class="sub">加班換得 ${b.compEarned} 小時，已用 ${b.compUsed} 小時${b.compNext ? `<br>最晚 ${esc(addDays(b.compNext.exp, -1))} 要休完 ${fmtHours(b.compNext.hours)}` : ""}${b.compExpired ? `<br>已到期 ${fmtHours(b.compExpired)}（改發加班費）` : ""}<br>補休 1 年內要休完（最晚到特休年度結束），依加班先後順序使用</div></div>`;
   // 今年各假別使用（已核准）
   const year = todayStr().slice(0, 4);
   const used = {};

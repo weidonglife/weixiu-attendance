@@ -1,5 +1,5 @@
 // ===== 銷假（leaveCancels/{假單編號}）：員工端送出、主管／主官／管理員核准共用 =====
-import { db, afterSupervisor, leaveListOf, ymOfStr, reqWhen } from "./common.js?v=29";
+import { db, afterSupervisor, leaveListOf, ymOfStr, reqWhen } from "./common.js?v=30";
 import {
   doc, writeBatch, serverTimestamp, Timestamp, arrayUnion
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";

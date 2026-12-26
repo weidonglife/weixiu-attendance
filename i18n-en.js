@@ -19,6 +19,7 @@ function lunarDay(s) {
 }
 function lunarMonth(s) { return s === "正" ? 1 : s === "冬" ? 11 : s === "臘" ? 12 : s === "十一" ? 11 : s === "十二" ? 12 : CN[s] || 0; }
 const days = n => `${n} ${Number(n) === 1 ? "day" : "days"}`;
+const hrs = t => t.replace(/([\d.]+) 天/, (_, d) => days(d)).replace(/([\d.]+) 小時/, "$1 h");
 
 export const EXACT = {
   // ===== 頁首、登入 =====
@@ -152,6 +153,8 @@ export const EXACT = {
   "補償方式": "Compensation",
   "領加班費": "Overtime pay",
   "換成補休": "Comp time off",
+  "改用補休": "Use comp time",
+  "預設換成補休，1 年內要休完（最晚到特休年度結束），到期沒休完會自動改發加班費。想直接領加班費，也可以改選「領加班費」。": "Comp time off is the default. It must be used within 1 year (no later than the end of your annual-leave year); anything unused is paid out automatically as overtime. If you want overtime pay instead, choose “Overtime pay”.",
   "加班事由（必填）": "Overtime reason (required)",
   "例如：趕修客戶急件 Agilent 3458A": "e.g. urgent repair for a customer",
   "送出加班申請": "Submit overtime request",
@@ -497,6 +500,9 @@ export const PATS = [
   [/^本年度 (.+?)，(＋上年度遞延 (.+?)，)?已用 (.+?)（含審核中(、系統上線前 (.+?))?）$/, (m, tr) =>
     `This year: ${tr(m[1])}${m[2] ? `, + carried over ${tr(m[3])}` : ""}, used ${tr(m[4])} (incl. pending${m[5] ? `, ${tr(m[6])} before go-live` : ""})`],
   [/^年度期間 (\S+) ～ (\S+)$/, m => `Leave year ${m[1]} – ${m[2]}`],
+  [/^💡 你還有 (.+?) 補休，最早一筆 (.+?) 最晚 (\S+) 要休完(（快到期了）)?。要不要先用補休？$/, m => `💡 You have ${hrs(m[1])} of comp time. The oldest ${hrs(m[2])} must be used by ${m[3]}${m[4] ? " (expiring soon)" : ""}. Use comp time instead?`],
+  [/^最晚 (\S+) 要休完 (.+)$/, m => `${hrs(m[2])} must be used by ${m[1]}`],
+  [/^已到期 (.+?)（改發加班費）$/, m => `${hrs(m[1])} expired (paid as overtime)`],
   [/^加班換得 ([\d.]+) 小時，已用 ([\d.]+) 小時(.*)$/, (m, tr) => `Earned ${m[1]} h from overtime, used ${m[2]} h${m[3] ? tr(m[3]) : ""}`],
   [/^(\S+) 起可休(（兼職按工時比例）| 3 天)$/, m => `Available from ${m[1]}${m[2].includes("兼職") ? " (part-time, pro rata)" : ": 3 days"}`],
   [/^(\d{4}) 年已核准請假：(.*)$/, (m, tr) => `Approved leave in ${m[1]}: ${tr(m[2])}`],

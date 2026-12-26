@@ -6,7 +6,8 @@ import {
 import {
   getFirestore, doc, getDoc
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
-import { parseD, fmtD, addDays, addMonths, isPart, ACTIVE_STATUS, HOURS_PER_DAY, annualEntitlement, annualPeriodInfo } from "./leavecalc.js?v=2";
+import { parseD, fmtD, addDays, addMonths, isPart, ACTIVE_STATUS, HOURS_PER_DAY, annualEntitlement, annualPeriodInfo, COMP_MONTHS, compExpiry, compPayDeadline, compLots, otPayBuckets } from "./leavecalc.js?v=3";
+export { COMP_MONTHS, compExpiry, compPayDeadline, compLots, otPayBuckets };
 export { addDays, addMonths, isPart, ACTIVE_STATUS, HOURS_PER_DAY, annualEntitlement, annualPeriodInfo };
 
 // Firebase 連線設定（這組設定本來就是公開的，安全性由資料庫規則把關）
@@ -464,51 +465,6 @@ export function buildLeaveMap(leaves, holidays) {
 export function calcOtHours(start, end) {
   if (!start || !end) return 0;
   return (toMin(end) - toMin(start)) / 60;
-}
-
-
-// 補休：加班換得的時數 1 年內要休完（勞基法第 32-1 條，期限由勞資約定）
-//   施行細則第 22-2 條：依加班先後順序補休；期限超過特休年度（本系統用到職週年制）末日者，以該年度末日為期限
-export const COMP_MONTHS = 12;
-export function compExpiry(date, hireDate) {
-  const exp = addMonths(date, COMP_MONTHS);
-  const ent = hireDate ? annualEntitlement(hireDate, date) : null;
-  return ent && ent.end && ent.end < exp ? ent.end : exp;   // exp＝當天起就不能再用
-}
-// 到期補休的發給期限：補休期限末日（exp 前一天）起 30 日內（或次一工資給付日）
-export function compPayDeadline(exp) { return addDays(exp, 29); }
-// paid：users.compSettle＝{ 加班申請 id: { hours, payDate, at, by, byName } }，已折發工資的到期補休
-export function compLots(reqs, today, hireDate, paid = {}) {
-  const active = r => ACTIVE_STATUS.includes(r.status);
-  const lots = reqs.filter(r => r.kind === "overtime" && r.comp === "comp" && r.status === "approved")
-    .map(r => ({ id: r.id, date: r.date, exp: compExpiry(r.date, hireDate), hours: r.hours || 0, left: r.hours || 0 }))
-    .sort((x, y) => x.date.localeCompare(y.date) || x.exp.localeCompare(y.exp));
-  const uses = reqs.filter(r => r.kind === "leave" && r.leaveType === "comp" && active(r))
-    .sort((x, y) => x.startDate.localeCompare(y.startDate));
-  const short = {};
-  for (const u of uses) {
-    let need = u.hours || 0;
-    for (const l of lots) {
-      if (need <= 0) break;
-      if (l.left <= 0 || l.exp <= u.startDate) continue;   // 請假那天已經到期的不能用
-      if (l.date > u.startDate) continue;                    // 請假日之後才加班換得的補休，不能拿來抵這次請假
-      const t = Math.min(need, l.left); l.left -= t; need -= t;
-    }
-    if (need > 0) short[u.id] = need;
-  }
-  for (const l of lots) {                                   // 已折發工資的到期補休：不再列為未處理
-    const p = paid && paid[l.id];
-    if (p) { l.paid = p; l.left = Math.max(0, l.left - (Number(p.hours) || 0)); }
-  }
-  const paidLots = lots.filter(l => l.paid);
-  const expiredLots = lots.filter(l => l.left > 0 && l.exp <= today);
-  const live = lots.filter(l => l.left > 0 && l.exp > today);
-  return {
-    lots, short, paidLots,
-    expired: expiredLots.reduce((a, l) => a + l.left, 0), expiredLots,
-    left: live.reduce((a, l) => a + l.left, 0),
-    next: live[0] ? { exp: live[0].exp, hours: live.filter(l => l.exp === live[0].exp).reduce((a, l) => a + l.left, 0) } : null
-  };
 }
 
 
