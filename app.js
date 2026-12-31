@@ -17,7 +17,7 @@ import { onAuthStateChanged, updatePassword, EmailAuthProvider, reauthenticateWi
 import { adoptUserLang, setLangSaver } from "./i18n.js?v=17";
 import { startBoard } from "./board.js?v=33";
 import { startCalendar } from "./calendar.js?v=21";
-import { resetPassword, resetDevice, plainEmp } from "./acct.js?v=4";
+import { resetPassword, resetDevice, plainEmp } from "./acct.js?v=5";
 import {
   doc, getDoc, setDoc, updateDoc, addDoc, deleteDoc, collection, query, where, getDocs, serverTimestamp, onSnapshot,
   writeBatch, Timestamp

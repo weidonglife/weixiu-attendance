@@ -11,7 +11,7 @@ import {
 } from "./common.js?v=30";
 import { reviewCancel } from "./cancel.js?v=3";
 import { startCalendar } from "./calendar.js?v=21";
-import { resetPassword, resetDevice } from "./acct.js?v=4";
+import { resetPassword, resetDevice, rehire } from "./acct.js?v=5";
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import {
   getAuth, onAuthStateChanged, createUserWithEmailAndPassword, signOut
@@ -551,7 +551,95 @@ async function loadStaff() {
   fillApprovalCard();
   syncDirectory().catch(e => console.warn("directory", e));
   fillLineCol();
+  loadInactive().catch(e => console.warn("inactive", e));
 }
+
+// ===== 已停用的員工／復職 =====
+let inactive = [], reCur = null;
+const dayDiff = (a, b) => Math.round((Date.parse(b + "T00:00:00Z") - Date.parse(a + "T00:00:00Z")) / 86400000);
+const stopDateOf = u => u.disabledAt || (u.resignSettle && u.resignSettle.date) || "";
+async function loadInactive() {
+  const snap = await getDocs(query(collection(db, "users"), where("active", "==", false)));
+  const activeIds = new Set(staff.map(s => s.empId));
+  inactive = snap.docs.map(d => ({ uid: d.id, ...d.data() }))
+    .filter(u => !u.replacedBy && u.empId && !activeIds.has(u.empId))
+    .sort((a, b) => a.empId.localeCompare(b.empId));
+  $("inCount").textContent = inactive.length ? `（${inactive.length} 位）` : "";
+  $("inBody").innerHTML = inactive.map(u => {
+    const rs = u.resignSettle;
+    return `<tr><td>${esc(u.empId)}</td><td>${esc(u.name)}</td><td>${esc(u.company || "")}</td>
+      <td>${isPart(u) ? '<span class="tag gray">兼職</span>' : "正職"}</td>
+      <td>${u.hireDate ? esc(u.hireDate) : '<span class="muted">—</span>'}</td>
+      <td>${stopDateOf(u) ? esc(stopDateOf(u)) : '<span class="muted">不明</span>'}</td>
+      <td>${rs ? (rs.total > 0 ? `特休 ${fmtHours(rs.annual)}、補休 ${fmtHours(rs.comp)}` : "無") : '<span class="muted">—</span>'}</td>
+      <td><button class="small" data-act="rehire" data-uid="${u.uid}">復職</button></td></tr>`;
+  }).join("") || `<tr><td colspan="8" class="muted">沒有停用的員工</td></tr>`;
+}
+// 離職時已折發的「本年度」特休時數（離職結算的 annual 扣掉上一年度的部分）
+const paidCurAnnual = u => u.resignSettle ? Math.max(0, (u.resignSettle.annual || 0) - (u.resignSettle.prevAnnual || 0)) : 0;
+function reCalc(changedSen) {
+  const u = reCur; if (!u) return;
+  const day = $("reDate").value || todayStr(), stop = stopDateOf(u), gap = stop ? Math.max(0, dayDiff(stop, day)) : null;
+  if (changedSen === "auto") $("reSen").value = !u.resignSettle ? "keep" : gap !== null && addMonths(stop, 3) > day ? "merge" : "new";
+  const sen = $("reSen").value;
+  if (changedSen) {
+    $("reHire").value = sen === "new" || !u.hireDate ? day : sen === "merge" && gap ? addDays(u.hireDate, gap) : u.hireDate;
+    $("rePre").value = sen === "new" ? 0 : paidCurAnnual(u);
+  }
+  const lines = [];
+  lines.push(stop ? `停用日 ${stop}，到復職日相隔 ${gap} 天${addMonths(stop, 3) > day ? "（未滿 3 個月）" : "（已滿 3 個月）"}。` : "這位員工的停用日期沒有紀錄，請依實際情況選擇年資算法。");
+  if (sen === "keep") lines.push("留職停薪期滿復職：還是同一份勞動契約，到職日不變，年資接著算。");
+  if (sen === "merge") lines.push("勞基法第 10 條：契約停止後未滿 3 個月又重新僱用，前後工作年資要合併計算。到職日已往後順延中間沒上班的天數。");
+  if (sen === "new") lines.push("離職滿 3 個月後再僱用，原則上是新的勞動契約，年資重新起算，到職日改成復職日（到職滿 6 個月才有特休）。");
+  if (u.resignSettle && u.resignSettle.total > 0) lines.push(`離職時已結算：特休 ${fmtHours(u.resignSettle.annual)}、補休 ${fmtHours(u.resignSettle.comp)}。復職後補休會記為已發給，不會再出現；已折發的本年度特休請填在「已休或已折發的特休」。`);
+  if (isPart(u)) lines.push(`兼職人員的特休時數是手動設定的（目前${u.partAnnualHours != null ? ` ${fmtHours(u.partAnnualHours)}` : "未設定"}），復職後請到「編輯員工資料」確認。`);
+  lines.push("復職後員工要用新的臨時密碼登入，第一次登入會綁定手機並要求改密碼；LINE 綁定會保留。");
+  $("reHint").innerHTML = lines.map(esc).join("<br>");
+}
+$("inBody").onclick = e => {
+  const btn = e.target.closest("button[data-act=rehire]"); if (!btn) return;
+  reCur = inactive.find(u => u.uid === btn.dataset.uid); if (!reCur) return;
+  $("reTitle").textContent = `復職：${reCur.empId} ${reCur.name}`;
+  $("reDate").value = todayStr(); $("rePw").value = "";
+  $("reSup").innerHTML = supOptions(reCur.empId);
+  $("reSup").value = staff.some(s => s.empId === reCur.supervisorEmpId) ? reCur.supervisorEmpId : "";
+  reCalc("auto");
+  $("reForm").classList.remove("hidden"); hideMsg($("inMsg"));
+  $("reForm").scrollIntoView({ behavior: "smooth", block: "start" });
+};
+$("reDate").onchange = () => reCalc("auto");
+$("reSen").onchange = () => reCalc(true);
+$("btnReCancel").onclick = () => { $("reForm").classList.add("hidden"); reCur = null; };
+$("btnRehire").onclick = async () => {
+  const msg = $("inMsg"), u = reCur; if (!u) return;
+  const day = $("reDate").value, hire = $("reHire").value, pw = $("rePw").value, sen = $("reSen").value;
+  if (!day) { showMsg(msg, "請填復職日", "err"); return; }
+  if (!hire) { showMsg(msg, "請填到職日", "err"); return; }
+  if (pw.length < 8) { showMsg(msg, "臨時密碼至少 8 個字元", "err"); return; }
+  const pre = Math.max(0, Math.round(Number($("rePre").value || 0) * 2) / 2);
+  const ent = annualEntitlement(hire, day);
+  const patch = {
+    hireDate: hire, supervisorEmpId: $("reSup").value || null,
+    preAnnualFrom: pre > 0 && ent && ent.start ? ent.start : null, preAnnualHours: pre > 0 && ent && ent.start ? pre : null
+  };
+  if (sen === "new") patch.annualSettle = {};
+  // 離職時已折發的補休，記為已發給，避免復職後又變成可以休
+  const cs = { ...(u.compSettle || {}) };
+  ((u.resignSettle && u.resignSettle.compLots) || []).forEach(l => {
+    if (!cs[l.id]) cs[l.id] = { hours: l.hours, payDate: u.resignSettle.date, at: u.resignSettle.at || "", by: u.resignSettle.by || "", byName: (u.resignSettle.byName || "") + "（離職結算）" };
+  });
+  patch.compSettle = cs;
+  const hist = { stopDate: stopDateOf(u) || null, rejoinDate: day, seniority: sen, hireDateBefore: u.hireDate || null, hireDateAfter: hire,
+    resignSettle: u.resignSettle || null, by: me.empId, byName: me.name, at: new Date().toISOString() };
+  $("btnRehire").disabled = true;
+  try {
+    await rehire(u, pw, patch, hist);
+    showMsg(msg, `已讓 ${u.name}（${u.empId}）復職，到職日 ${hire}。請告訴員工：編號 ${u.empId}，臨時密碼是你剛設定的密碼。`, "ok");
+    $("reForm").classList.add("hidden"); reCur = null;
+    await loadStaff();
+  } catch (e) { showMsg(msg, errMsg(e), "err"); }
+  $("btnRehire").disabled = false;
+};
 // 員工列表的「LINE」欄：誰已綁定 LINE 通知（同時讓通知服務更新誰是管理員）
 async function fillLineCol() {
   if (!NOTIFY_URL) return;
@@ -691,7 +779,7 @@ $("staffBody").onclick = async e => {
           : "沒有未休的特休或補休。") + " 再按一次按鈕確認停用。", rs.total > 0 ? "err" : "ok");
         return;
       }
-      await updateDoc(doc(db, "users", s.uid), { active: false, resignSettle: { ...rs, by: me.empId, byName: me.name, at: new Date().toISOString() } });
+      await updateDoc(doc(db, "users", s.uid), { active: false, disabledAt: todayStr(), resignSettle: { ...rs, by: me.empId, byName: me.name, at: new Date().toISOString() } });
       const subs = staff.filter(x => x.supervisorEmpId === s.empId).map(x => x.name);
       showMsg(msg, `已停用 ${s.name} 的帳號（出勤紀錄仍會保留）。` + (rs.total > 0 ? `請薪資人員在最後一次薪資發給：未休特休 ${fmtHours(rs.annual)}、未休補休 ${fmtHours(rs.comp)}。` : "")
         + (subs.length ? `提醒：${subs.join("、")} 的直屬主管是 ${s.name}，請到「編輯員工資料」改設新主管。` : ""), "ok");

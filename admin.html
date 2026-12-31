@@ -242,6 +242,41 @@
         <div id="staffMsg" class="msg hidden"></div>
       </div>
 
+      <div class="card" id="inactiveCard">
+        <h2>已停用的員工 <span class="muted" id="inCount"></span></h2>
+        <p class="muted">停用的員工（離職、留職停薪等）會列在這裡，以前的打卡、請假、加班紀錄都還保留。員工回來上班時按「復職」，會沿用原本的員工編號和資料。</p>
+        <div class="table-scroll">
+          <table>
+            <thead><tr><th>編號</th><th>姓名</th><th>公司</th><th>身分</th><th>原到職日</th><th>停用日</th><th>停用時結算</th><th>操作</th></tr></thead>
+            <tbody id="inBody"></tbody>
+          </table>
+        </div>
+        <div id="reForm" class="hidden" style="margin-top:16px;">
+          <h3 id="reTitle">復職</h3>
+          <div class="row">
+            <div><label for="reDate">復職日</label><input type="date" id="reDate"></div>
+            <div><label for="reSen">年資怎麼算</label>
+              <select id="reSen">
+                <option value="keep">沿用原到職日（留職停薪期滿復職）</option>
+                <option value="merge">前後年資合併（離職未滿 3 個月又回來）</option>
+                <option value="new">重新起算（離職滿 3 個月後再回來）</option>
+              </select></div>
+          </div>
+          <div class="row">
+            <div><label for="reHire">到職日（特休依這天算）</label><input type="date" id="reHire"></div>
+            <div><label for="rePre">這個特休年度已休或已折發的特休（小時）</label><input type="number" id="rePre" min="0" step="0.5"></div>
+          </div>
+          <div class="row">
+            <div><label for="reSup">直屬主管</label><select id="reSup"></select></div>
+            <div><label for="rePw">臨時密碼（至少 8 個字元）</label><input type="text" id="rePw" autocomplete="off"></div>
+          </div>
+          <p class="muted" id="reHint"></p>
+          <button id="btnRehire">確認復職</button>
+          <button id="btnReCancel" class="secondary">取消</button>
+        </div>
+        <div id="inMsg" class="msg hidden"></div>
+      </div>
+
       <div class="card" id="editCard">
         <h2>編輯員工資料：<span id="eTitle" translate="no"></span></h2>
         <p class="muted" style="margin-top:-6px">在上面的員工列表按「修改」選擇要編輯的人。</p>
@@ -439,6 +474,6 @@
   </div>
 </div>
 
-<script type="module" src="admin.js?v=63"></script>
+<script type="module" src="admin.js?v=64"></script>
 </body>
 </html>

@@ -30,3 +30,20 @@ export async function resetPassword(s, pw) {
   batch.set(doc(db, "logins", s.empId), { email, uid: cred.user.uid });
   await batch.commit();
 }
+
+// 復職：已停用的員工重新啟用。建立新的登入帳號（臨時密碼），沿用原本的員工資料，
+//   舊帳號標記 replacedBy；年資、特休、補休的調整由 patch 帶進來，停用時的結算移到 rehires 歷程
+export async function rehire(s, pw, patch, hist) {
+  const email = makeEmail(s.empId);
+  const cred = await createUserWithEmailAndPassword(sec(), email, pw);
+  await signOut(sec());
+  const { uid, replacedBy, resignSettle, disabledAt, replaces, ...rest } = s;
+  const batch = writeBatch(db);
+  batch.set(doc(db, "users", cred.user.uid), {
+    ...rest, ...patch, rehires: [...(s.rehires || []), hist],
+    active: true, deviceId: null, mustChangePassword: true, replaces: s.uid, createdAt: serverTimestamp()
+  });
+  batch.update(doc(db, "users", s.uid), { replacedBy: cred.user.uid });
+  batch.set(doc(db, "logins", s.empId), { email, uid: cred.user.uid });
+  await batch.commit();
+}
